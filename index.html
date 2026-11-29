@@ -1,254 +1,315 @@
-#include <WiFi.h>
-#include <WiFiMulti.h>
-#include <WiFiClientSecure.h>
-#include <PubSubClient.h>
-#include <ArduinoJson.h>
-#include <Preferences.h>
-#include <UniversalTelegramBot.h>
-
-// --- 1. הגדרות Wi-Fi (תומך אוטומטית גם בבית וגם בחממה) ---
-const char* HOME_SSID     = "YOUR_HOME_WIFI";
-const char* HOME_PASS     = "YOUR_HOME_PASSWORD";
-const char* GREENHOUSE_SSID = "Cudy-EF52";
-const char* GREENHOUSE_PASS = "YOUR_CUDY_PASSWORD";
-
-// --- 2. הגדרות ענן MQTT (חייב להתאים לשדה Topic באפליקציה) ---
-const char* MQTT_BROKER   = "broker.emqx.io";
-const int   MQTT_PORT     = 1883;
-const char* BASE_TOPIC    = "greenwater/itzhak_948271";
-
-// --- 3. הגדרות טלגרם (לקבוצה או למשתמש פרטי) ---
-const char* BOT_TOKEN     = "YOUR_TELEGRAM_BOT_TOKEN";
-const char* CHAT_ID       = "YOUR_GROUP_OR_CHAT_ID"; // לקבוצה מתחיל ב- מינוס (למשל -1001234567890)
-
-// --- הגדרות פינים (התאם לחיווט הקיים שלך) ---
-const int PIN_PUMP_FERT   = 25;
-const int PIN_PUMP_ACID   = 26;
-const int PIN_PUMP_H2O2   = 27;
-const int PIN_EC_ADC      = 34;
-const int PIN_PH_ADC      = 35;
-
-WiFiMulti wifiMulti;
-WiFiClient mqttNetClient;
-PubSubClient mqtt(mqttNetClient);
-
-WiFiClientSecure tgNetClient;
-UniversalTelegramBot bot(BOT_TOKEN, tgNetClient);
-Preferences prefs;
-
-// משתני מערכת ויעדים (נשמרים ב-NVS)
-float ecVal = 1.85, phVal = 6.05, waterTemp = 22.4;
-float ecMin = 1.4, ecMax = 2.2, phMin = 5.5, phMax = 6.5;
-float ecCalFactor = 1.0, phCalOffset = 0.0;
-bool autoDosing = true;
-
-unsigned long lastTelemetryMs = 0;
-unsigned long lastTgPollMs = 0;
-unsigned long lastAlertMs = 0;
-
-// כיבוי משאבה לא-חוסם
-int activePumpPin = -1;
-unsigned long pumpStopTime = 0;
-
-void stopAllPumps() {
-  digitalWrite(PIN_PUMP_FERT, LOW);
-  digitalWrite(PIN_PUMP_ACID, LOW);
-  digitalWrite(PIN_PUMP_H2O2, LOW);
-  activePumpPin = -1;
-}
-
-void runPumpMs(int pin, unsigned long durationMs) {
-  stopAllPumps();
-  digitalWrite(pin, HIGH);
-  activePumpPin = pin;
-  pumpStopTime = millis() + durationMs;
-}
-
-void publishStatus() {
-  if (!mqtt.connected()) return;
-  StaticJsonDocument<256> doc;
-  doc["ec"] = ecVal;
-  doc["ph"] = phVal;
-  doc["temp"] = waterTemp;
-  doc["ec_min"] = ecMin;
-  doc["ec_max"] = ecMax;
-  doc["ph_min"] = phMin;
-  doc["ph_max"] = phMax;
-  doc["auto"] = autoDosing;
-  doc["rssi"] = WiFi.RSSI();
-  doc["uptime"] = millis() / 1000;
-
-  char buf[256];
-  serializeJson(doc, buf);
-  String topic = String(BASE_TOPIC) + "/status";
-  mqtt.publish(topic.c_str(), buf, true);
-}
-
-void handleCommandJson(const char* payload) {
-  StaticJsonDocument<256> doc;
-  if (deserializeJson(doc, payload)) return;
-  const char* cmd = doc["cmd"];
-  if (!cmd) return;
-
-  if (strcmp(cmd, "estop") == 0) {
-    stopAllPumps();
-    autoDosing = false;
-    prefs.putBool("auto", false);
-    bot.sendMessage(CHAT_ID, "🛑 *עצירת חירום הופעלה!* כל המשאבות והמינון האוטומטי כובו.", "Markdown");
-  }
-  else if (strcmp(cmd, "auto") == 0) {
-    autoDosing = doc["val"];
-    prefs.putBool("auto", autoDosing);
-  }
-  else if (strcmp(cmd, "dose") == 0) {
-    const char* pump = doc["pump"];
-    float ml = doc["ml"] | 1.0;
-    unsigned long ms = (unsigned long)(ml * 1000.0); // כיול: 1000ms ל-1ml (התאם לפי המשאבה)
-    if (strcmp(pump, "fert") == 0) runPumpMs(PIN_PUMP_FERT, ms);
-    else if (strcmp(pump, "acid") == 0) runPumpMs(PIN_PUMP_ACID, ms);
-    else if (strcmp(pump, "h2o2") == 0) runPumpMs(PIN_PUMP_H2O2, ms);
-  }
-  else if (strcmp(cmd, "prime") == 0) {
-    const char* pump = doc["pump"];
-    int sec = doc["sec"] | 5;
-    if (sec > 15) sec = 15; // הגבלת בטיחות
-    if (strcmp(pump, "fert") == 0) runPumpMs(PIN_PUMP_FERT, sec * 1000UL);
-    else if (strcmp(pump, "acid") == 0) runPumpMs(PIN_PUMP_ACID, sec * 1000UL);
-    else if (strcmp(pump, "h2o2") == 0) runPumpMs(PIN_PUMP_H2O2, sec * 1000UL);
-  }
-  else if (strcmp(cmd, "set_targets") == 0) {
-    ecMin = doc["ec_min"];
-    ecMax = doc["ec_max"];
-    phMin = doc["ph_min"];
-    phMax = doc["ph_max"];
-    prefs.putFloat("ecMin", ecMin);
-    prefs.putFloat("ecMax", ecMax);
-    prefs.putFloat("phMin", phMin);
-    prefs.putFloat("phMax", phMax);
-  }
-  else if (strcmp(cmd, "cal_ec") == 0) {
-    float ref = doc["val"] | 1.413;
-    if (ecVal > 0.1) {
-      ecCalFactor *= (ref / ecVal);
-      prefs.putFloat("ecCal", ecCalFactor);
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GreenWater | בקרת חממה חכמה</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #10b981;
+      --blue: #3b82f6;
+      --amber: #f59e0b;
+      --red: #ef4444;
     }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 40px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { font-size: 1.25rem; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #334155; }
+    .badge.online { background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid #10b981; }
+    .badge.offline { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid #ef4444; }
+    .estop { width: 100%; padding: 14px; background: var(--red); color: white; border: none; border-radius: 12px; font-size: 1.05rem; font-weight: 700; cursor: pointer; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(239,68,68,0.35); }
+    .estop:active { transform: scale(0.98); }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; background: var(--card); padding: 4px; border-radius: 10px; }
+    .tab { padding: 9px; border: none; background: transparent; color: var(--muted); font-weight: 600; border-radius: 8px; cursor: pointer; }
+    .tab.active { background: var(--blue); color: white; }
+    .section { display: none; }
+    .section.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .metric-title { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .metric-val { font-size: 1.5rem; font-weight: 800; }
+    .metric-sub { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .row:last-child { margin-bottom: 0; }
+    .btn { padding: 9px 14px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; color: white; background: var(--blue); }
+    .btn.green { background: var(--green); }
+    .btn.amber { background: var(--amber); color: #0f172a; }
+    .btn.gray { background: #475569; }
+    .btn-group { display: flex; gap: 6px; }
+    input { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: white; font-size: 0.95rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    #pinOverlay { position: fixed; inset: 0; background: rgba(15,23,42,0.96); display: flex; align-items: center; justify-content: center; z-index: 99; padding: 20px; }
+    .pin-box { background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 16px; width: 100%; max-width: 320px; text-align: center; }
+    .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #334155; color: white; padding: 10px 18px; border-radius: 999px; font-size: 0.85rem; opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 100; }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<div id="pinOverlay">
+  <div class="pin-box">
+    <h2 style="margin-top:0">🌿 כניסה למערכת</h2>
+    <p style="color:var(--muted);font-size:0.88rem">הזן קוד PIN (ברירת מחדל: 1234)</p>
+    <input type="password" id="pinInput" inputmode="numeric" maxlength="6" placeholder="****" style="text-align:center;font-size:1.3rem;letter-spacing:4px;margin-bottom:12px" />
+    <button class="btn green" style="width:100%" onclick="checkPin()">כניסה</button>
+  </div>
+</div>
+
+<header>
+  <h1>🌿 GreenWater</h1>
+  <span id="connBadge" class="badge offline">מתחבר לענן...</span>
+</header>
+
+<button class="estop" onclick="sendCmd({cmd:'estop'})">🛑 עצירת חירום מיידית</button>
+
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('dash', this)">לוח בקרה</button>
+  <button class="tab" onclick="switchTab('manual', this)">משאבות וכיול</button>
+  <button class="tab" onclick="switchTab('settings', this)">הגדרות</button>
+</div>
+
+<div id="dash" class="section active">
+  <div class="grid">
+    <div class="card" style="text-align:center">
+      <div class="metric-title">מליחות (EC)</div>
+      <div class="metric-val" id="valEc" style="color:#34d399">--</div>
+      <div class="metric-sub" id="tgtEc">יעד: --</div>
+    </div>
+    <div class="card" style="text-align:center">
+      <div class="metric-title">חומציות (pH)</div>
+      <div class="metric-val" id="valPh" style="color:#60a5fa">--</div>
+      <div class="metric-sub" id="tgtPh">יעד: --</div>
+    </div>
+    <div class="card" style="text-align:center">
+      <div class="metric-title">טמפ' מים</div>
+      <div class="metric-val" id="valTemp" style="color:#fbbf24">--</div>
+      <div class="metric-sub">°C</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <strong>מינון אוטומטי</strong>
+        <div class="metric-sub" id="autoStateText">מצב נוכחי: לא ידוע</div>
+      </div>
+      <div class="btn-group">
+        <button class="btn green" onclick="sendCmd({cmd:'auto', val:true})">הפעל</button>
+        <button class="btn gray" onclick="sendCmd({cmd:'auto', val:false})">השהה</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span>עוצמת קליטת Wi-Fi:</span><strong id="valRssi">--</strong></div>
+    <div class="row"><span>זמן פעולה רצוף:</span><strong id="valUptime">--</strong></div>
+    <div class="row"><span>עדכון אחרון מהבקר:</span><strong id="valLastSeen">ממתין...</strong></div>
+  </div>
+</div>
+
+<div id="manual" class="section">
+  <div class="card">
+    <h3 style="margin-top:0;font-size:1rem">הזרקה ידנית (מיליליטר / cc)</h3>
+    <div class="row">
+      <span>🧪 דשן (A+B)</span>
+      <div class="btn-group">
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:1})">1cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:2})">2cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:5})">5cc</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>💧 מוריד pH (חומצה)</span>
+      <div class="btn-group">
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:1})">1cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:2})">2cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:5})">5cc</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>🫧 מי חמצן (H₂O₂)</span>
+      <div class="btn-group">
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:2})">2cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:5})">5cc</button>
+        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:10})">10cc</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;font-size:1rem">ניקוז אוויר בצנרת (Prime - 5 שניות)</h3>
+    <div class="btn-group" style="justify-content:space-between">
+      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'fert', sec:5})">דשן</button>
+      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'acid', sec:5})">חומצה</button>
+      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'h2o2', sec:5})">חמצן</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;font-size:1rem">כיול חיישנים (טבילה בתמיסת כיול)</h3>
+    <div class="btn-group">
+      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ec', val:1.413})">כייל EC 1.413</button>
+      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ph', val:7.0})">כייל pH 7.0</button>
+      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ph', val:4.0})">כייל pH 4.0</button>
+    </div>
+  </div>
+</div>
+
+<div id="settings" class="section">
+  <div class="card">
+    <h3 style="margin-top:0;font-size:1rem">טווחי יעד אוטומטיים</h3>
+    <div class="two-col">
+      <div><label>EC מינימום</label><input type="number" step="0.1" id="inEcMin" placeholder="1.4" /></div>
+      <div><label>EC מקסימום</label><input type="number" step="0.1" id="inEcMax" placeholder="2.2" /></div>
+    </div>
+    <div class="two-col">
+      <div><label>pH מינימום</label><input type="number" step="0.1" id="inPhMin" placeholder="5.5" /></div>
+      <div><label>pH מקסימום</label><input type="number" step="0.1" id="inPhMax" placeholder="6.5" /></div>
+    </div>
+    <button class="btn green" style="width:100%" onclick="saveTargets()">שמור הגדרות בבקר (NVS)</button>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;font-size:1rem">ערוץ תקשורת ענן (Topic סודי)</h3>
+    <label>מזהה מערכת (חייב להיות זהה לקוד ב-ESP32)</label>
+    <input type="text" id="inTopic" value="greenwater/itzhak_948271" />
+    <div style="margin-top:10px">
+      <label>שינוי קוד PIN מקומי בנייד</label>
+      <input type="password" id="inNewPin" inputmode="numeric" maxlength="6" placeholder="קוד חדש (אופציונלי)" />
+    </div>
+    <button class="btn" style="width:100%;margin-top:10px" onclick="saveLocalConfig()">שמור והתחבר מחדש</button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  if (window.Telegram && window.Telegram.WebApp) {
+    window.Telegram.WebApp.ready();
+    window.Telegram.WebApp.expand();
   }
-  else if (strcmp(cmd, "cal_ph") == 0) {
-    float ref = doc["val"] | 7.0;
-    phCalOffset += (ref - phVal);
-    prefs.putFloat("phCal", phCalOffset);
+
+  let client = null;
+  let baseTopic = localStorage.getItem('gw_topic') || 'greenwater/itzhak_948271';
+  document.getElementById('inTopic').value = baseTopic;
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
   }
 
-  publishStatus();
-}
-
-void mqttCallback(char* topic, byte* payload, unsigned int length) {
-  char msg[256];
-  if (length >= sizeof(msg)) length = sizeof(msg) - 1;
-  memcpy(msg, payload, length);
-  msg[length] = '\0';
-  handleCommandJson(msg);
-}
-
-void reconnectMqtt() {
-  if (mqtt.connected()) return;
-  String clientId = "ESP32_GW_" + String((uint32_t)ESP.getEfuseMac(), HEX);
-  if (mqtt.connect(clientId.c_str())) {
-    String cmdTopic = String(BASE_TOPIC) + "/cmd";
-    mqtt.subscribe(cmdTopic.c_str());
-    publishStatus();
-  }
-}
-
-void readSensors() {
-  // קריאה בסיסית להדגמה - החלף בנוסחאות החיישנים הקיימות שלך במידת הצורך
-  int rawEc = analogRead(PIN_EC_ADC);
-  int rawPh = analogRead(PIN_PH_ADC);
-  if (rawEc > 50) ecVal = ((rawEc / 4095.0) * 3.3) * ecCalFactor;
-  if (rawPh > 50) phVal = (7.0 + ((1.65 - (rawPh / 4095.0) * 3.3) / 0.18)) + phCalOffset;
-}
-
-void handleTelegramMessages(int numNewMessages) {
-  for (int i = 0; i < numNewMessages; i++) {
-    String chat_id = String(bot.messages[i].chat_id);
-    if (chat_id != String(CHAT_ID)) continue; // אבטחה: מגיב רק לקבוצה/משתמש המורשה
-
-    String text = bot.messages[i].text;
-    if (text == "/status" || text == "/start") {
-      String msg = "🌿 *סטטוס חממה:*\n";
-      msg += "• EC: `" + String(ecVal, 2) + "` (יעד: " + String(ecMin, 1) + "-" + String(ecMax, 1) + ")\n";
-      msg += "• pH: `" + String(phVal, 2) + "` (יעד: " + String(phMin, 1) + "-" + String(phMax, 1) + ")\n";
-      msg += "• טמפ': `" + String(waterTemp, 1) + "°C`\n";
-      msg += "• אוטומציה: " + String(autoDosing ? "פעיל ✅" : "מושהה ⏸️");
-      bot.sendMessage(CHAT_ID, msg, "Markdown");
-    }
-    else if (text == "/stop") {
-      stopAllPumps();
-      autoDosing = false;
-      prefs.putBool("auto", false);
-      publishStatus();
-      bot.sendMessage(CHAT_ID, "🛑 עצירת חירום בוצעה.", "");
-    }
-  }
-}
-
-void setup() {
-  Serial.begin(115200);
-  pinMode(PIN_PUMP_FERT, OUTPUT);
-  pinMode(PIN_PUMP_ACID, OUTPUT);
-  pinMode(PIN_PUMP_H2O2, OUTPUT);
-  stopAllPumps();
-
-  prefs.begin("greenwater", false);
-  ecMin = prefs.getFloat("ecMin", 1.4);
-  ecMax = prefs.getFloat("ecMax", 2.2);
-  phMin = prefs.getFloat("phMin", 5.5);
-  phMax = prefs.getFloat("phMax", 6.5);
-  ecCalFactor = prefs.getFloat("ecCal", 1.0);
-  phCalOffset = prefs.getFloat("phCal", 0.0);
-  autoDosing = prefs.getBool("auto", true);
-
-  wifiMulti.addAP(HOME_SSID, HOME_PASS);
-  wifiMulti.addAP(GREENHOUSE_SSID, GREENHOUSE_PASS);
-  while (wifiMulti.run() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  tgNetClient.setInsecure();
-  mqtt.setServer(MQTT_BROKER, MQTT_PORT);
-  mqtt.setCallback(mqttCallback);
-}
-
-void loop() {
-  if (wifiMulti.run() != WL_CONNECTED) return;
-
-  if (!mqtt.connected()) reconnectMqtt();
-  mqtt.loop();
-
-  // כיבוי משאבה ידנית בתום הזמן
-  if (activePumpPin != -1 && millis() >= pumpStopTime) {
-    stopAllPumps();
-  }
-
-  // שידור נתונים כל 3 שניות ובדיקת התראות
-  if (millis() - lastTelemetryMs >= 3000) {
-    lastTelemetryMs = millis();
-    readSensors();
-    publishStatus();
-
-    if ((ecVal < ecMin || ecVal > ecMax || phVal < phMin || phVal > phMax) && (millis() - lastAlertMs > 900000)) {
-      lastAlertMs = millis();
-      String alert = "⚠️ *התראת חריגת ערכים במערכת!*\n";
-      alert += "EC: " + String(ecVal, 2) + " | pH: " + String(phVal, 2);
-      bot.sendMessage(CHAT_ID, alert, "Markdown");
+  function checkPin() {
+    const savedPin = localStorage.getItem('gw_pin') || '1234';
+    if (document.getElementById('pinInput').value === savedPin) {
+      document.getElementById('pinOverlay').style.display = 'none';
+      connectMqtt();
+    } else {
+      showToast('קוד PIN שגוי');
     }
   }
 
-  // בדיקת הודעות טלגרם כל 2.5 שניות
-  if (millis() - lastTgPollMs >= 2500) {
-    lastTgPollMs = millis();
-    int numNew = bot.getUpdates(bot.last_message_received + 1);
-    if (numNew > 0) handleTelegramMessages(numNew);
+  function switchTab(id, el) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    el.classList.add('active');
   }
-}
+
+  function connectMqtt() {
+    if (client) client.end();
+    const badge = document.getElementById('connBadge');
+    badge.textContent = 'מתחבר לענן...';
+    badge.className = 'badge offline';
+
+    client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+      clientId: 'gw_web_' + Math.random().toString(16).substr(2, 6),
+      clean: true,
+      reconnectPeriod: 3000
+    });
+
+    client.on('connect', () => {
+      badge.textContent = 'מחובר לענן';
+      badge.className = 'badge online';
+      client.subscribe(baseTopic + '/status');
+      sendCmd({ cmd: 'ping' });
+    });
+
+    client.on('offline', () => {
+      badge.textContent = 'מנותק';
+      badge.className = 'badge offline';
+    });
+
+    client.on('message', (topic, payload) => {
+      try {
+        const d = JSON.parse(payload.toString());
+        if (d.ec !== undefined) document.getElementById('valEc').textContent = Number(d.ec).toFixed(2);
+        if (d.ph !== undefined) document.getElementById('valPh').textContent = Number(d.ph).toFixed(2);
+        if (d.temp !== undefined) document.getElementById('valTemp').textContent = Number(d.temp).toFixed(1);
+        if (d.ec_min !== undefined) {
+          document.getElementById('tgtEc').textContent = `יעד: ${d.ec_min} - ${d.ec_max}`;
+          if (!document.getElementById('inEcMin').value) document.getElementById('inEcMin').value = d.ec_min;
+          if (!document.getElementById('inEcMax').value) document.getElementById('inEcMax').value = d.ec_max;
+        }
+        if (d.ph_min !== undefined) {
+          document.getElementById('tgtPh').textContent = `יעד: ${d.ph_min} - ${d.ph_max}`;
+          if (!document.getElementById('inPhMin').value) document.getElementById('inPhMin').value = d.ph_min;
+          if (!document.getElementById('inPhMax').value) document.getElementById('inPhMax').value = d.ph_max;
+        }
+        if (d.auto !== undefined) {
+          document.getElementById('autoStateText').textContent = d.auto ? 'מצב נוכחי: פעיל ✅' : 'מצב נוכחי: מושהה ⏸️';
+        }
+        if (d.rssi !== undefined) document.getElementById('valRssi').textContent = d.rssi + ' dBm';
+        if (d.uptime !== undefined) document.getElementById('valUptime').textContent = Math.floor(d.uptime / 60) + ' דק\'';
+        document.getElementById('valLastSeen').textContent = new Date().toLocaleTimeString('he-IL');
+      } catch (e) {}
+    });
+  }
+
+  function sendCmd(obj) {
+    if (!client || !client.connected) {
+      showToast('אין חיבור לענן כרגע');
+      return;
+    }
+    client.publish(baseTopic + '/cmd', JSON.stringify(obj));
+    if (obj.cmd !== 'ping') showToast('הפקודה נשלחה לבקר ✓');
+  }
+
+  function saveTargets() {
+    const ec_min = parseFloat(document.getElementById('inEcMin').value);
+    const ec_max = parseFloat(document.getElementById('inEcMax').value);
+    const ph_min = parseFloat(document.getElementById('inPhMin').value);
+    const ph_max = parseFloat(document.getElementById('inPhMax').value);
+    if (isNaN(ec_min) || isNaN(ec_max) || isNaN(ph_min) || isNaN(ph_max)) {
+      showToast('נא למלא את כל שדות היעד');
+      return;
+    }
+    sendCmd({ cmd: 'set_targets', ec_min, ec_max, ph_min, ph_max });
+  }
+
+  function saveLocalConfig() {
+    const newTopic = document.getElementById('inTopic').value.trim();
+    const newPin = document.getElementById('inNewPin').value.trim();
+    if (newTopic) {
+      baseTopic = newTopic;
+      localStorage.setItem('gw_topic', baseTopic);
+    }
+    if (newPin.length >= 4) {
+      localStorage.setItem('gw_pin', newPin);
+    }
+    showToast('ההגדרות נשמרו');
+    connectMqtt();
+  }
+</script>
+</body>
+</html>
