@@ -1,0 +1,254 @@
+#include <WiFi.h>
+#include <WiFiMulti.h>
+#include <WiFiClientSecure.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <UniversalTelegramBot.h>
+
+// --- 1. הגדרות Wi-Fi (תומך אוטומטית גם בבית וגם בחממה) ---
+const char* HOME_SSID     = "YOUR_HOME_WIFI";
+const char* HOME_PASS     = "YOUR_HOME_PASSWORD";
+const char* GREENHOUSE_SSID = "Cudy-EF52";
+const char* GREENHOUSE_PASS = "YOUR_CUDY_PASSWORD";
+
+// --- 2. הגדרות ענן MQTT (חייב להתאים לשדה Topic באפליקציה) ---
+const char* MQTT_BROKER   = "broker.emqx.io";
+const int   MQTT_PORT     = 1883;
+const char* BASE_TOPIC    = "greenwater/itzhak_948271";
+
+// --- 3. הגדרות טלגרם (לקבוצה או למשתמש פרטי) ---
+const char* BOT_TOKEN     = "YOUR_TELEGRAM_BOT_TOKEN";
+const char* CHAT_ID       = "YOUR_GROUP_OR_CHAT_ID"; // לקבוצה מתחיל ב- מינוס (למשל -1001234567890)
+
+// --- הגדרות פינים (התאם לחיווט הקיים שלך) ---
+const int PIN_PUMP_FERT   = 25;
+const int PIN_PUMP_ACID   = 26;
+const int PIN_PUMP_H2O2   = 27;
+const int PIN_EC_ADC      = 34;
+const int PIN_PH_ADC      = 35;
+
+WiFiMulti wifiMulti;
+WiFiClient mqttNetClient;
+PubSubClient mqtt(mqttNetClient);
+
+WiFiClientSecure tgNetClient;
+UniversalTelegramBot bot(BOT_TOKEN, tgNetClient);
+Preferences prefs;
+
+// משתני מערכת ויעדים (נשמרים ב-NVS)
+float ecVal = 1.85, phVal = 6.05, waterTemp = 22.4;
+float ecMin = 1.4, ecMax = 2.2, phMin = 5.5, phMax = 6.5;
+float ecCalFactor = 1.0, phCalOffset = 0.0;
+bool autoDosing = true;
+
+unsigned long lastTelemetryMs = 0;
+unsigned long lastTgPollMs = 0;
+unsigned long lastAlertMs = 0;
+
+// כיבוי משאבה לא-חוסם
+int activePumpPin = -1;
+unsigned long pumpStopTime = 0;
+
+void stopAllPumps() {
+  digitalWrite(PIN_PUMP_FERT, LOW);
+  digitalWrite(PIN_PUMP_ACID, LOW);
+  digitalWrite(PIN_PUMP_H2O2, LOW);
+  activePumpPin = -1;
+}
+
+void runPumpMs(int pin, unsigned long durationMs) {
+  stopAllPumps();
+  digitalWrite(pin, HIGH);
+  activePumpPin = pin;
+  pumpStopTime = millis() + durationMs;
+}
+
+void publishStatus() {
+  if (!mqtt.connected()) return;
+  StaticJsonDocument<256> doc;
+  doc["ec"] = ecVal;
+  doc["ph"] = phVal;
+  doc["temp"] = waterTemp;
+  doc["ec_min"] = ecMin;
+  doc["ec_max"] = ecMax;
+  doc["ph_min"] = phMin;
+  doc["ph_max"] = phMax;
+  doc["auto"] = autoDosing;
+  doc["rssi"] = WiFi.RSSI();
+  doc["uptime"] = millis() / 1000;
+
+  char buf[256];
+  serializeJson(doc, buf);
+  String topic = String(BASE_TOPIC) + "/status";
+  mqtt.publish(topic.c_str(), buf, true);
+}
+
+void handleCommandJson(const char* payload) {
+  StaticJsonDocument<256> doc;
+  if (deserializeJson(doc, payload)) return;
+  const char* cmd = doc["cmd"];
+  if (!cmd) return;
+
+  if (strcmp(cmd, "estop") == 0) {
+    stopAllPumps();
+    autoDosing = false;
+    prefs.putBool("auto", false);
+    bot.sendMessage(CHAT_ID, "🛑 *עצירת חירום הופעלה!* כל המשאבות והמינון האוטומטי כובו.", "Markdown");
+  }
+  else if (strcmp(cmd, "auto") == 0) {
+    autoDosing = doc["val"];
+    prefs.putBool("auto", autoDosing);
+  }
+  else if (strcmp(cmd, "dose") == 0) {
+    const char* pump = doc["pump"];
+    float ml = doc["ml"] | 1.0;
+    unsigned long ms = (unsigned long)(ml * 1000.0); // כיול: 1000ms ל-1ml (התאם לפי המשאבה)
+    if (strcmp(pump, "fert") == 0) runPumpMs(PIN_PUMP_FERT, ms);
+    else if (strcmp(pump, "acid") == 0) runPumpMs(PIN_PUMP_ACID, ms);
+    else if (strcmp(pump, "h2o2") == 0) runPumpMs(PIN_PUMP_H2O2, ms);
+  }
+  else if (strcmp(cmd, "prime") == 0) {
+    const char* pump = doc["pump"];
+    int sec = doc["sec"] | 5;
+    if (sec > 15) sec = 15; // הגבלת בטיחות
+    if (strcmp(pump, "fert") == 0) runPumpMs(PIN_PUMP_FERT, sec * 1000UL);
+    else if (strcmp(pump, "acid") == 0) runPumpMs(PIN_PUMP_ACID, sec * 1000UL);
+    else if (strcmp(pump, "h2o2") == 0) runPumpMs(PIN_PUMP_H2O2, sec * 1000UL);
+  }
+  else if (strcmp(cmd, "set_targets") == 0) {
+    ecMin = doc["ec_min"];
+    ecMax = doc["ec_max"];
+    phMin = doc["ph_min"];
+    phMax = doc["ph_max"];
+    prefs.putFloat("ecMin", ecMin);
+    prefs.putFloat("ecMax", ecMax);
+    prefs.putFloat("phMin", phMin);
+    prefs.putFloat("phMax", phMax);
+  }
+  else if (strcmp(cmd, "cal_ec") == 0) {
+    float ref = doc["val"] | 1.413;
+    if (ecVal > 0.1) {
+      ecCalFactor *= (ref / ecVal);
+      prefs.putFloat("ecCal", ecCalFactor);
+    }
+  }
+  else if (strcmp(cmd, "cal_ph") == 0) {
+    float ref = doc["val"] | 7.0;
+    phCalOffset += (ref - phVal);
+    prefs.putFloat("phCal", phCalOffset);
+  }
+
+  publishStatus();
+}
+
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  char msg[256];
+  if (length >= sizeof(msg)) length = sizeof(msg) - 1;
+  memcpy(msg, payload, length);
+  msg[length] = '\0';
+  handleCommandJson(msg);
+}
+
+void reconnectMqtt() {
+  if (mqtt.connected()) return;
+  String clientId = "ESP32_GW_" + String((uint32_t)ESP.getEfuseMac(), HEX);
+  if (mqtt.connect(clientId.c_str())) {
+    String cmdTopic = String(BASE_TOPIC) + "/cmd";
+    mqtt.subscribe(cmdTopic.c_str());
+    publishStatus();
+  }
+}
+
+void readSensors() {
+  // קריאה בסיסית להדגמה - החלף בנוסחאות החיישנים הקיימות שלך במידת הצורך
+  int rawEc = analogRead(PIN_EC_ADC);
+  int rawPh = analogRead(PIN_PH_ADC);
+  if (rawEc > 50) ecVal = ((rawEc / 4095.0) * 3.3) * ecCalFactor;
+  if (rawPh > 50) phVal = (7.0 + ((1.65 - (rawPh / 4095.0) * 3.3) / 0.18)) + phCalOffset;
+}
+
+void handleTelegramMessages(int numNewMessages) {
+  for (int i = 0; i < numNewMessages; i++) {
+    String chat_id = String(bot.messages[i].chat_id);
+    if (chat_id != String(CHAT_ID)) continue; // אבטחה: מגיב רק לקבוצה/משתמש המורשה
+
+    String text = bot.messages[i].text;
+    if (text == "/status" || text == "/start") {
+      String msg = "🌿 *סטטוס חממה:*\n";
+      msg += "• EC: `" + String(ecVal, 2) + "` (יעד: " + String(ecMin, 1) + "-" + String(ecMax, 1) + ")\n";
+      msg += "• pH: `" + String(phVal, 2) + "` (יעד: " + String(phMin, 1) + "-" + String(phMax, 1) + ")\n";
+      msg += "• טמפ': `" + String(waterTemp, 1) + "°C`\n";
+      msg += "• אוטומציה: " + String(autoDosing ? "פעיל ✅" : "מושהה ⏸️");
+      bot.sendMessage(CHAT_ID, msg, "Markdown");
+    }
+    else if (text == "/stop") {
+      stopAllPumps();
+      autoDosing = false;
+      prefs.putBool("auto", false);
+      publishStatus();
+      bot.sendMessage(CHAT_ID, "🛑 עצירת חירום בוצעה.", "");
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_PUMP_FERT, OUTPUT);
+  pinMode(PIN_PUMP_ACID, OUTPUT);
+  pinMode(PIN_PUMP_H2O2, OUTPUT);
+  stopAllPumps();
+
+  prefs.begin("greenwater", false);
+  ecMin = prefs.getFloat("ecMin", 1.4);
+  ecMax = prefs.getFloat("ecMax", 2.2);
+  phMin = prefs.getFloat("phMin", 5.5);
+  phMax = prefs.getFloat("phMax", 6.5);
+  ecCalFactor = prefs.getFloat("ecCal", 1.0);
+  phCalOffset = prefs.getFloat("phCal", 0.0);
+  autoDosing = prefs.getBool("auto", true);
+
+  wifiMulti.addAP(HOME_SSID, HOME_PASS);
+  wifiMulti.addAP(GREENHOUSE_SSID, GREENHOUSE_PASS);
+  while (wifiMulti.run() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  tgNetClient.setInsecure();
+  mqtt.setServer(MQTT_BROKER, MQTT_PORT);
+  mqtt.setCallback(mqttCallback);
+}
+
+void loop() {
+  if (wifiMulti.run() != WL_CONNECTED) return;
+
+  if (!mqtt.connected()) reconnectMqtt();
+  mqtt.loop();
+
+  // כיבוי משאבה ידנית בתום הזמן
+  if (activePumpPin != -1 && millis() >= pumpStopTime) {
+    stopAllPumps();
+  }
+
+  // שידור נתונים כל 3 שניות ובדיקת התראות
+  if (millis() - lastTelemetryMs >= 3000) {
+    lastTelemetryMs = millis();
+    readSensors();
+    publishStatus();
+
+    if ((ecVal < ecMin || ecVal > ecMax || phVal < phMin || phVal > phMax) && (millis() - lastAlertMs > 900000)) {
+      lastAlertMs = millis();
+      String alert = "⚠️ *התראת חריגת ערכים במערכת!*\n";
+      alert += "EC: " + String(ecVal, 2) + " | pH: " + String(phVal, 2);
+      bot.sendMessage(CHAT_ID, alert, "Markdown");
+    }
+  }
+
+  // בדיקת הודעות טלגרם כל 2.5 שניות
+  if (millis() - lastTgPollMs >= 2500) {
+    lastTgPollMs = millis();
+    int numNew = bot.getUpdates(bot.last_message_received + 1);
+    if (numNew > 0) handleTelegramMessages(numNew);
+  }
+}
