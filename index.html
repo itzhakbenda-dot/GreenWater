@@ -3,313 +3,408 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GreenWater | בקרת חממה חכמה</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <title>GreenWater 🌿</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
       --card: #1e293b;
-      --border: #334155;
+      --card-border: #334155;
       --text: #f8fafc;
       --muted: #94a3b8;
       --green: #10b981;
-      --blue: #3b82f6;
-      --amber: #f59e0b;
+      --green-dark: #059669;
       --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #3b82f6;
     }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; padding-bottom: 40px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    h1 { font-size: 1.25rem; margin: 0; display: flex; align-items: center; gap: 8px; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: #334155; }
-    .badge.online { background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid #10b981; }
-    .badge.offline { background: rgba(239,68,68,0.2); color: #f87171; border: 1px solid #ef4444; }
-    .estop { width: 100%; padding: 14px; background: var(--red); color: white; border: none; border-radius: 12px; font-size: 1.05rem; font-weight: 700; cursor: pointer; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(239,68,68,0.35); }
-    .estop:active { transform: scale(0.98); }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; background: var(--card); padding: 4px; border-radius: 10px; }
-    .tab { padding: 9px; border: none; background: transparent; color: var(--muted); font-weight: 600; border-radius: 8px; cursor: pointer; }
-    .tab.active { background: var(--blue); color: white; }
-    .section { display: none; }
-    .section.active { display: block; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-    .metric-title { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
-    .metric-val { font-size: 1.5rem; font-weight: 800; }
-    .metric-sub { font-size: 0.72rem; color: var(--muted); margin-top: 4px; }
-    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
-    .row:last-child { margin-bottom: 0; }
-    .btn { padding: 9px 14px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; color: white; background: var(--blue); }
-    .btn.green { background: var(--green); }
-    .btn.amber { background: var(--amber); color: #0f172a; }
-    .btn.gray { background: #475569; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      padding-bottom: 40px;
+    }
+    /* מסך כניסה */
+    #loginModal {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.96);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 9999; padding: 20px;
+    }
+    .login-box {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-radius: 16px; padding: 28px 22px; width: 100%; max-width: 340px;
+      text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .login-box h2 { margin: 0 0 8px; font-size: 1.4rem; }
+    .login-box p { margin: 0 0 18px; color: var(--muted); font-size: 0.9rem; }
+    .login-box input {
+      width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--card-border);
+      background: #0f172a; color: var(--text); font-size: 1.2rem; text-align: center;
+      letter-spacing: 6px; margin-bottom: 14px;
+    }
+    .btn-primary {
+      width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: var(--green); color: #fff; font-size: 1rem; font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:active { background: var(--green-dark); }
+
+    /* כותרת עליונה */
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px 20px; background: var(--card); border-bottom: 1px solid var(--card-border);
+    }
+    .brand { font-size: 1.25rem; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+    .status-badge {
+      padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+    .status-badge.online {
+      background: rgba(16, 185, 129, 0.15); color: var(--green); border-color: rgba(16, 185, 129, 0.3);
+    }
+
+    .container { max-width: 600px; margin: 0 auto; padding: 16px; }
+
+    /* כפתור עצירת חירום */
+    .estop-btn {
+      width: 100%; padding: 14px; border-radius: 12px; border: 1px solid rgba(239,68,68,0.4);
+      background: rgba(239,68,68,0.15); color: #fca5a5; font-weight: 700; font-size: 1rem;
+      cursor: pointer; margin-bottom: 16px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .estop-btn:active { background: var(--red); color: #fff; }
+
+    /* לשוניות ניווט */
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 10px; border-radius: 10px; border: 1px solid var(--card-border);
+      background: var(--card); color: var(--muted); font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--green); color: #fff; border-color: var(--green); }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* כרטיסי חיישנים */
+    .sensors-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+    .sensor-card {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-radius: 14px; padding: 14px 10px; text-align: center;
+    }
+    .sensor-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+    .sensor-val { font-size: 1.45rem; font-weight: 800; }
+    .sensor-unit { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    /* כרטיס כללי */
+    .card {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-radius: 14px; padding: 16px; margin-bottom: 14px;
+    }
+    .card h3 { margin: 0 0 12px; font-size: 1.05rem; }
+
+    .row-between { display: flex; justify-content: space-between; align-items: center; }
+
+    /* מתג אוטומציה */
+    .switch { position: relative; display: inline-block; width: 52px; height: 28px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0; background-color: #334155;
+      transition: .3s; border-radius: 28px;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px;
+      background-color: white; transition: .3s; border-radius: 50%;
+    }
+    input:checked + .slider { background-color: var(--green); }
+    input:checked + .slider:before { transform: translateX(24px); }
+
+    /* כפתורי משאבות וכיול */
+    .pump-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid var(--card-border);
+    }
+    .pump-row:last-child { border-bottom: none; }
     .btn-group { display: flex; gap: 6px; }
-    input { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: white; font-size: 0.95rem; }
-    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
-    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-    #pinOverlay { position: fixed; inset: 0; background: rgba(15,23,42,0.96); display: flex; align-items: center; justify-content: center; z-index: 99; padding: 20px; }
-    .pin-box { background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 16px; width: 100%; max-width: 320px; text-align: center; }
-    .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #334155; color: white; padding: 10px 18px; border-radius: 999px; font-size: 0.85rem; opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 100; }
-    .toast.show { opacity: 1; }
+    .btn-sm {
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--card-border);
+      background: #0f172a; color: var(--text); font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-sm:active { background: var(--blue); border-color: var(--blue); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
+    .field input {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--card-border);
+      background: #0f172a; color: var(--text); font-size: 1rem;
+    }
+    .footer-info { text-align: center; font-size: 0.8rem; color: var(--muted); margin-top: 12px; }
   </style>
 </head>
 <body>
 
-<div id="pinOverlay">
-  <div class="pin-box">
-    <h2 style="margin-top:0">🌿 כניסה למערכת</h2>
-    <p style="color:var(--muted);font-size:0.88rem">הזן קוד PIN (ברירת מחדל: 1234)</p>
-    <input type="password" id="pinInput" inputmode="numeric" maxlength="6" placeholder="****" style="text-align:center;font-size:1.3rem;letter-spacing:4px;margin-bottom:12px" />
-    <button class="btn green" style="width:100%" onclick="checkPin()">כניסה</button>
-  </div>
-</div>
-
-<header>
-  <h1>🌿 GreenWater</h1>
-  <span id="connBadge" class="badge offline">מתחבר לענן...</span>
-</header>
-
-<button class="estop" onclick="sendCmd({cmd:'estop'})">🛑 עצירת חירום מיידית</button>
-
-<div class="tabs">
-  <button class="tab active" onclick="switchTab('dash', this)">לוח בקרה</button>
-  <button class="tab" onclick="switchTab('manual', this)">משאבות וכיול</button>
-  <button class="tab" onclick="switchTab('settings', this)">הגדרות</button>
-</div>
-
-<div id="dash" class="section active">
-  <div class="grid">
-    <div class="card" style="text-align:center">
-      <div class="metric-title">מליחות (EC)</div>
-      <div class="metric-val" id="valEc" style="color:#34d399">--</div>
-      <div class="metric-sub" id="tgtEc">יעד: --</div>
-    </div>
-    <div class="card" style="text-align:center">
-      <div class="metric-title">חומציות (pH)</div>
-      <div class="metric-val" id="valPh" style="color:#60a5fa">--</div>
-      <div class="metric-sub" id="tgtPh">יעד: --</div>
-    </div>
-    <div class="card" style="text-align:center">
-      <div class="metric-title">טמפ' מים</div>
-      <div class="metric-val" id="valTemp" style="color:#fbbf24">--</div>
-      <div class="metric-sub">°C</div>
+  <!-- מסך כניסה (נשמר קבוע בנייד לאחר התחברות ראשונה) -->
+  <div id="loginModal">
+    <div class="login-box">
+      <h2>כניסה למערכת 🌿</h2>
+      <p>הזן קוד PIN (ברירת מחדל: 1234)</p>
+      <input type="password" id="pinInput" inputmode="numeric" maxlength="6" placeholder="••••" />
+      <button class="btn-primary" onclick="checkPin()">כניסה</button>
     </div>
   </div>
 
-  <div class="card">
-    <div class="row">
-      <div>
-        <strong>מינון אוטומטי</strong>
-        <div class="metric-sub" id="autoStateText">מצב נוכחי: לא ידוע</div>
+  <header>
+    <div class="brand">GreenWater 🌿</div>
+    <div id="connBadge" class="status-badge">ממתין לחיבור...</div>
+  </header>
+
+  <div class="container">
+    <button class="estop-btn" onclick="sendCmd({cmd: 'estop'})">🛑 עצירת חירום מיידית</button>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('dash', this)">לוח בקרה</button>
+      <button class="tab-btn" onclick="switchTab('pumps', this)">משאבות וכיול</button>
+      <button class="tab-btn" onclick="switchTab('settings', this)">הגדרות</button>
+    </div>
+
+    <!-- לשונית 1: לוח בקרה -->
+    <div id="tab-dash" class="tab-content active">
+      <div class="sensors-grid">
+        <div class="sensor-card">
+          <div class="sensor-label">מליחות (EC)</div>
+          <div class="sensor-val" id="valEc">--</div>
+          <div class="sensor-unit">mS/cm</div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-label">חומציות (pH)</div>
+          <div class="sensor-val" id="valPh">--</div>
+          <div class="sensor-unit">pH</div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-label">טמפ' מים</div>
+          <div class="sensor-val" id="valTemp">--</div>
+          <div class="sensor-unit">°C</div>
+        </div>
       </div>
-      <div class="btn-group">
-        <button class="btn green" onclick="sendCmd({cmd:'auto', val:true})">הפעל</button>
-        <button class="btn gray" onclick="sendCmd({cmd:'auto', val:false})">השהה</button>
+
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h3 style="margin:0;">מינון אוטומטי</h3>
+            <span style="font-size:0.8rem; color:var(--muted);">שמירה על טווחי EC ו-pH</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoToggle" onchange="toggleAuto(this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
-    </div>
-  </div>
 
-  <div class="card">
-    <div class="row"><span>עוצמת קליטת Wi-Fi:</span><strong id="valRssi">--</strong></div>
-    <div class="row"><span>זמן פעולה רצוף:</span><strong id="valUptime">--</strong></div>
-    <div class="row"><span>עדכון אחרון מהבקר:</span><strong id="valLastSeen">ממתין...</strong></div>
-  </div>
-</div>
-
-<div id="manual" class="section">
-  <div class="card">
-    <h3 style="margin-top:0;font-size:1rem">הזרקה ידנית (מיליליטר / cc)</h3>
-    <div class="row">
-      <span>🧪 דשן (A+B)</span>
-      <div class="btn-group">
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:1})">1cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:2})">2cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'fert', ml:5})">5cc</button>
+      <div class="card">
+        <h3>טווחי יעד פעילים</h3>
+        <div class="row-between" style="font-size:0.9rem; margin-bottom:6px;">
+          <span style="color:var(--muted);">יעד EC:</span>
+          <strong id="lblEcTarget">1.4 - 2.2</strong>
+        </div>
+        <div class="row-between" style="font-size:0.9rem;">
+          <span style="color:var(--muted);">יעד pH:</span>
+          <strong id="lblPhTarget">5.5 - 6.5</strong>
+        </div>
       </div>
     </div>
-    <div class="row">
-      <span>💧 מוריד pH (חומצה)</span>
-      <div class="btn-group">
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:1})">1cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:2})">2cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'acid', ml:5})">5cc</button>
+
+    <!-- לשונית 2: משאבות וכיול -->
+    <div id="tab-pumps" class="tab-content">
+      <div class="card">
+        <h3>הפעלה ידנית וניקוי אוויר (Prime)</h3>
+        <div class="pump-row">
+          <span>🧪 דשן (FERT)</span>
+          <div class="btn-group">
+            <button class="btn-sm" onclick="sendCmd({cmd:'dose', pump:'fert', ml:1})">+1 מ"ל</button>
+            <button class="btn-sm" onclick="sendCmd({cmd:'dose', pump:'fert', ml:5})">+5 מ"ל</button>
+            <button class="btn-sm" onclick="sendCmd({cmd:'prime', pump:'fert'})">ניקוי</button>
+          </div>
+        </div>
+        <div class="pump-row">
+          <span>🍋 חומצה (ACID)</span>
+          <div class="btn-group">
+            <button class="btn-sm" onclick="sendCmd({cmd:'dose', pump:'acid', ml:0.5})">+0.5 מ"ל</button>
+            <button class="btn-sm" onclick="sendCmd({cmd:'dose', pump:'acid', ml:1})">+1 מ"ל</button>
+            <button class="btn-sm" onclick="sendCmd({cmd:'prime', pump:'acid'})">ניקוי</button>
+          </div>
+        </div>
+        <div class="pump-row">
+          <span>🫧 מי חמצן (H2O2)</span>
+          <div class="btn-group">
+            <button class="btn-sm" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:2})">+2 מ"ל</button>
+            <button class="btn-sm" onclick="sendCmd({cmd:'prime', pump:'h2o2'})">ניקוי</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>כיול חיישנים</h3>
+        <div class="pump-row">
+          <span>כיול pH (תמיסת 6.86 / 7.0)</span>
+          <button class="btn-sm" onclick="sendCmd({cmd:'cal_ph', val:7.0})">כייל 7</button>
+        </div>
+        <div class="pump-row">
+          <span>כיול EC (תמיסת 1.413)</span>
+          <button class="btn-sm" onclick="sendCmd({cmd:'cal_ec', val:1.413})">כייל 1.413</button>
+        </div>
       </div>
     </div>
-    <div class="row">
-      <span>🫧 מי חמצן (H₂O₂)</span>
-      <div class="btn-group">
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:2})">2cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:5})">5cc</button>
-        <button class="btn" onclick="sendCmd({cmd:'dose', pump:'h2o2', ml:10})">10cc</button>
+
+    <!-- לשונית 3: הגדרות -->
+    <div id="tab-settings" class="tab-content">
+      <div class="card">
+        <h3>עדכון יעדי EC ו-pH</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>EC מינימום</label>
+            <input type="number" step="0.1" id="inEcMin" value="1.4">
+          </div>
+          <div class="field">
+            <label>EC מקסימום</label>
+            <input type="number" step="0.1" id="inEcMax" value="2.2">
+          </div>
+          <div class="field">
+            <label>pH מינימום</label>
+            <input type="number" step="0.1" id="inPhMin" value="5.5">
+          </div>
+          <div class="field">
+            <label>pH מקסימום</label>
+            <input type="number" step="0.1" id="inPhMax" value="6.5">
+          </div>
+        </div>
+        <button class="btn-primary" onclick="saveTargets()">שמור יעדים בבקר</button>
+      </div>
+
+      <div class="card">
+        <h3>אבטחה וחיבור במכשיר זה</h3>
+        <div class="field" style="margin-bottom:10px;">
+          <label>שינוי קוד PIN מקומי</label>
+          <input type="password" id="newPinInput" inputmode="numeric" maxlength="6" placeholder="קוד חדש">
+        </div>
+        <div class="btn-group">
+          <button class="btn-sm" style="flex:1;" onclick="updateSavedPin()">עדכן קוד PIN</button>
+          <button class="btn-sm" style="flex:1; color:#fca5a5;" onclick="logoutSystem()">התנתק מהמכשיר</button>
+        </div>
       </div>
     </div>
+
+    <div class="footer-info" id="lastUpdate">עדכון אחרון מהבקר: ממתין...</div>
   </div>
 
-  <div class="card">
-    <h3 style="margin-top:0;font-size:1rem">ניקוז אוויר בצנרת (Prime - 5 שניות)</h3>
-    <div class="btn-group" style="justify-content:space-between">
-      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'fert', sec:5})">דשן</button>
-      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'acid', sec:5})">חומצה</button>
-      <button class="btn amber" style="flex:1" onclick="sendCmd({cmd:'prime', pump:'h2o2', sec:5})">חמצן</button>
-    </div>
-  </div>
+  <script>
+    // --- שמירת התחברות קבועה בנייד (localStorage) ---
+    const AUTH_KEY = 'greenwater_auth_logged_v1';
+    const PIN_KEY  = 'greenwater_saved_pin_v1';
 
-  <div class="card">
-    <h3 style="margin-top:0;font-size:1rem">כיול חיישנים (טבילה בתמיסת כיול)</h3>
-    <div class="btn-group">
-      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ec', val:1.413})">כייל EC 1.413</button>
-      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ph', val:7.0})">כייל pH 7.0</button>
-      <button class="btn gray" style="flex:1" onclick="sendCmd({cmd:'cal_ph', val:4.0})">כייל pH 4.0</button>
-    </div>
-  </div>
-</div>
-
-<div id="settings" class="section">
-  <div class="card">
-    <h3 style="margin-top:0;font-size:1rem">טווחי יעד אוטומטיים</h3>
-    <div class="two-col">
-      <div><label>EC מינימום</label><input type="number" step="0.1" id="inEcMin" placeholder="1.4" /></div>
-      <div><label>EC מקסימום</label><input type="number" step="0.1" id="inEcMax" placeholder="2.2" /></div>
-    </div>
-    <div class="two-col">
-      <div><label>pH מינימום</label><input type="number" step="0.1" id="inPhMin" placeholder="5.5" /></div>
-      <div><label>pH מקסימום</label><input type="number" step="0.1" id="inPhMax" placeholder="6.5" /></div>
-    </div>
-    <button class="btn green" style="width:100%" onclick="saveTargets()">שמור הגדרות בבקר (NVS)</button>
-  </div>
-
-  <div class="card">
-    <h3 style="margin-top:0;font-size:1rem">ערוץ תקשורת ענן (Topic סודי)</h3>
-    <label>מזהה מערכת (חייב להיות זהה לקוד ב-ESP32)</label>
-    <input type="text" id="inTopic" value="greenwater/itzhak_948271" />
-    <div style="margin-top:10px">
-      <label>שינוי קוד PIN מקומי בנייד</label>
-      <input type="password" id="inNewPin" inputmode="numeric" maxlength="6" placeholder="קוד חדש (אופציונלי)" />
-    </div>
-    <button class="btn" style="width:100%;margin-top:10px" onclick="saveLocalConfig()">שמור והתחבר מחדש</button>
-  </div>
-</div>
-
-<div id="toast" class="toast"></div>
-
-<script>
-  if (window.Telegram && window.Telegram.WebApp) {
-    window.Telegram.WebApp.ready();
-    window.Telegram.WebApp.expand();
-  }
-
-  let client = null;
-  let baseTopic = localStorage.getItem('gw_topic') || 'greenwater/itzhak_948271';
-  document.getElementById('inTopic').value = baseTopic;
-
-  function showToast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), 2500);
-  }
-
-  function checkPin() {
-    const savedPin = localStorage.getItem('gw_pin') || '1234';
-    if (document.getElementById('pinInput').value === savedPin) {
-      document.getElementById('pinOverlay').style.display = 'none';
-      connectMqtt();
-    } else {
-      showToast('קוד PIN שגוי');
-    }
-  }
-
-  function switchTab(id, el) {
-    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
-    el.classList.add('active');
-  }
-
-  function connectMqtt() {
-    if (client) client.end();
-    const badge = document.getElementById('connBadge');
-    badge.textContent = 'מתחבר לענן...';
-    badge.className = 'badge offline';
-
-    client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
-      clientId: 'gw_web_' + Math.random().toString(16).substr(2, 6),
-      clean: true,
-      reconnectPeriod: 3000
+    window.addEventListener('DOMContentLoaded', () => {
+      if (localStorage.getItem(AUTH_KEY) === 'true') {
+        document.getElementById('loginModal').style.display = 'none';
+      }
+      initMqtt();
     });
 
-    client.on('connect', () => {
-      badge.textContent = 'מחובר לענן';
-      badge.className = 'badge online';
-      client.subscribe(baseTopic + '/status');
-      sendCmd({ cmd: 'ping' });
-    });
-
-    client.on('offline', () => {
-      badge.textContent = 'מנותק';
-      badge.className = 'badge offline';
-    });
-
-    client.on('message', (topic, payload) => {
-      try {
-        const d = JSON.parse(payload.toString());
-        if (d.ec !== undefined) document.getElementById('valEc').textContent = Number(d.ec).toFixed(2);
-        if (d.ph !== undefined) document.getElementById('valPh').textContent = Number(d.ph).toFixed(2);
-        if (d.temp !== undefined) document.getElementById('valTemp').textContent = Number(d.temp).toFixed(1);
-        if (d.ec_min !== undefined) {
-          document.getElementById('tgtEc').textContent = `יעד: ${d.ec_min} - ${d.ec_max}`;
-          if (!document.getElementById('inEcMin').value) document.getElementById('inEcMin').value = d.ec_min;
-          if (!document.getElementById('inEcMax').value) document.getElementById('inEcMax').value = d.ec_max;
-        }
-        if (d.ph_min !== undefined) {
-          document.getElementById('tgtPh').textContent = `יעד: ${d.ph_min} - ${d.ph_max}`;
-          if (!document.getElementById('inPhMin').value) document.getElementById('inPhMin').value = d.ph_min;
-          if (!document.getElementById('inPhMax').value) document.getElementById('inPhMax').value = d.ph_max;
-        }
-        if (d.auto !== undefined) {
-          document.getElementById('autoStateText').textContent = d.auto ? 'מצב נוכחי: פעיל ✅' : 'מצב נוכחי: מושהה ⏸️';
-        }
-        if (d.rssi !== undefined) document.getElementById('valRssi').textContent = d.rssi + ' dBm';
-        if (d.uptime !== undefined) document.getElementById('valUptime').textContent = Math.floor(d.uptime / 60) + ' דק\'';
-        document.getElementById('valLastSeen').textContent = new Date().toLocaleTimeString('he-IL');
-      } catch (e) {}
-    });
-  }
-
-  function sendCmd(obj) {
-    if (!client || !client.connected) {
-      showToast('אין חיבור לענן כרגע');
-      return;
+    function checkPin() {
+      const entered = document.getElementById('pinInput').value.trim();
+      const savedPin = localStorage.getItem(PIN_KEY) || '1234';
+      if (entered === savedPin) {
+        localStorage.setItem(AUTH_KEY, 'true');
+        document.getElementById('loginModal').style.display = 'none';
+      } else {
+        alert('קוד PIN שגוי');
+        document.getElementById('pinInput').value = '';
+      }
     }
-    client.publish(baseTopic + '/cmd', JSON.stringify(obj));
-    if (obj.cmd !== 'ping') showToast('הפקודה נשלחה לבקר ✓');
-  }
 
-  function saveTargets() {
-    const ec_min = parseFloat(document.getElementById('inEcMin').value);
-    const ec_max = parseFloat(document.getElementById('inEcMax').value);
-    const ph_min = parseFloat(document.getElementById('inPhMin').value);
-    const ph_max = parseFloat(document.getElementById('inPhMax').value);
-    if (isNaN(ec_min) || isNaN(ec_max) || isNaN(ph_min) || isNaN(ph_max)) {
-      showToast('נא למלא את כל שדות היעד');
-      return;
+    function updateSavedPin() {
+      const np = document.getElementById('newPinInput').value.trim();
+      if (np.length >= 4) {
+        localStorage.setItem(PIN_KEY, np);
+        document.getElementById('newPinInput').value = '';
+        alert('קוד ה-PIN עודכן ונשמר במכשיר');
+      } else {
+        alert('הזן קוד באורך 4 ספרות לפחות');
+      }
     }
-    sendCmd({ cmd: 'set_targets', ec_min, ec_max, ph_min, ph_max });
-  }
 
-  function saveLocalConfig() {
-    const newTopic = document.getElementById('inTopic').value.trim();
-    const newPin = document.getElementById('inNewPin').value.trim();
-    if (newTopic) {
-      baseTopic = newTopic;
-      localStorage.setItem('gw_topic', baseTopic);
+    function logoutSystem() {
+      localStorage.removeItem(AUTH_KEY);
+      location.reload();
     }
-    if (newPin.length >= 4) {
-      localStorage.setItem('gw_pin', newPin);
+
+    // --- ניווט לשוניות ---
+    function switchTab(tabId, btn) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + tabId).classList.add('active');
+      btn.classList.add('active');
     }
-    showToast('ההגדרות נשמרו');
-    connectMqtt();
-  }
-</script>
+
+    // --- תקשורת MQTT מול הבקר ---
+    const BASE_TOPIC = 'greenwater/itzhak_948271';
+    let client;
+
+    function initMqtt() {
+      const clientId = 'GW_Web_' + Math.random().toString(16).substr(2, 8);
+      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', { clientId });
+
+      client.on('connect', () => {
+        const badge = document.getElementById('connBadge');
+        badge.textContent = 'מחובר לענן';
+        badge.classList.add('online');
+        client.subscribe(BASE_TOPIC + '/status');
+      });
+
+      client.on('offline', () => {
+        const badge = document.getElementById('connBadge');
+        badge.textContent = 'מנותק';
+        badge.classList.remove('online');
+      });
+
+      client.on('message', (topic, message) => {
+        try {
+          const data = JSON.parse(message.toString());
+          if (data.ec !== undefined) document.getElementById('valEc').textContent = Number(data.ec).toFixed(2);
+          if (data.ph !== undefined) document.getElementById('valPh').textContent = Number(data.ph).toFixed(2);
+          if (data.temp !== undefined) document.getElementById('valTemp').textContent = Number(data.temp).toFixed(1);
+          if (data.auto !== undefined) document.getElementById('autoToggle').checked = data.auto;
+
+          if (data.ec_min !== undefined && data.ec_max !== undefined) {
+            document.getElementById('lblEcTarget').textContent = `${data.ec_min} - ${data.ec_max}`;
+          }
+          if (data.ph_min !== undefined && data.ph_max !== undefined) {
+            document.getElementById('lblPhTarget').textContent = `${data.ph_min} - ${data.ph_max}`;
+          }
+
+          const now = new Date().toLocaleTimeString('he-IL');
+          document.getElementById('lastUpdate').textContent = `עדכון אחרון מהבקר: ${now} (Wi-Fi: ${data.rssi || '--'} dBm)`;
+        } catch (e) {}
+      });
+    }
+
+    function sendCmd(obj) {
+      if (!client || !client.connected) {
+        alert('האפליקציה עדיין מתחברת לשרת...');
+        return;
+      }
+      client.publish(BASE_TOPIC + '/cmd', JSON.stringify(obj));
+    }
+
+    function toggleAuto(state) {
+      sendCmd({ cmd: 'auto', val: state });
+    }
+
+    function saveTargets() {
+      sendCmd({
+        cmd: 'set_targets',
+        ec_min: parseFloat(document.getElementById('inEcMin').value),
+        ec_max: parseFloat(document.getElementById('inEcMax').value),
+        ph_min: parseFloat(document.getElementById('inPhMin').value),
+        ph_max: parseFloat(document.getElementById('inPhMax').value)
+      });
+      alert('היעדים נשלחו ונשמרו בבקר');
+    }
+  </script>
 </body>
 </html>
