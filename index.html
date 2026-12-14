@@ -145,3 +145,602 @@
       position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px;
       background-color: white; transition: .3s; border-radius: 50%;
     }
+    input:checked + .slider { background-color: var(--primary); }
+    input:checked + .slider:before { transform: translateX(24px); }
+
+    /* Buttons & Inputs */
+    .btn {
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card-inner);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn-primary { background: var(--primary); color: #064e3b; border-color: var(--primary); }
+    .btn-blue { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .btn-warn { background: #991b1b; color: #fecaca; border-color: #dc2626; }
+    .btn-sm { padding: 7px 11px; font-size: 13px; }
+
+    .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input {
+      width: 100%;
+      padding: 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 15px;
+      direction: ltr;
+    }
+
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .info-row:last-child { border-bottom: none; }
+
+    .log-box {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: monospace;
+      font-size: 13px;
+      color: #34d399;
+      margin-top: 10px;
+      word-break: break-word;
+    }
+
+    .alert-banner {
+      background: var(--danger-bg);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px; text-align: right; border-bottom: 1px solid var(--border); }
+    th { background: var(--card-inner); color: var(--muted); }
+
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 14px;
+      direction: ltr;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div class="logo">🌱 GreenWater</div>
+      <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
+    </div>
+
+    <!-- Emergency Stop -->
+    <button class="btn-emergency" onclick="sendCmd({ command: 'emergency_stop' })">
+      🛑 עצירת חירום מיידית
+    </button>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('dashboard', this)">לוח בקרה</button>
+      <button class="tab-btn" onclick="switchTab('pumps', this)">משאבות וכיול</button>
+      <button class="tab-btn" onclick="switchTab('reports', this)">דוחות וגרפים</button>
+      <button class="tab-btn" onclick="switchTab('settings', this)">הגדרות</button>
+    </div>
+
+    <!-- ================= TAB 1: DASHBOARD ================= -->
+    <div id="tab-dashboard" class="tab-content active">
+      <div class="metrics-grid">
+        <div class="metric-box" id="boxEc">
+          <div class="metric-title">מליחות (EC)</div>
+          <div class="metric-val" id="valEc">--</div>
+          <div class="metric-unit">mS/cm</div>
+          <div class="metric-volt" id="voltEc">-- V</div>
+        </div>
+        <div class="metric-box" id="boxPh">
+          <div class="metric-title">חומציות (pH)</div>
+          <div class="metric-val" id="valPh">--</div>
+          <div class="metric-unit">pH</div>
+          <div class="metric-volt" id="voltPh">-- V</div>
+        </div>
+        <div class="metric-box" id="boxTemp">
+          <div class="metric-title">טמפ' מים</div>
+          <div class="metric-val" id="valTemp">--</div>
+          <div class="metric-unit">°C</div>
+          <div class="metric-volt">DS18B20</div>
+        </div>
+      </div>
+
+      <div id="alertBanner" class="alert-banner" style="display:none;"></div>
+
+      <div class="card">
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:700; font-size:15px;">מינון אוטומטי</div>
+            <div style="font-size:12px; color:var(--muted);">שמירה על טווחי EC, pH ומי חמצן</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoToggle" onchange="sendCmd({ command: 'toggle_auto' })">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>טווחי יעד פעילים</h3>
+        <div class="info-row">
+          <span>יעד EC:</span>
+          <strong id="targetEcRange" style="direction:ltr;">-- - --</strong>
+        </div>
+        <div class="info-row">
+          <span>יעד pH:</span>
+          <strong id="targetPhRange" style="direction:ltr;">-- - --</strong>
+        </div>
+        <div class="info-row">
+          <span>יעד טמפרטורה:</span>
+          <strong id="targetTempRange" style="direction:ltr;">-- - --</strong>
+        </div>
+        <div class="log-box" id="lastActionBox">ממתין לנתונים מהבקר...</div>
+      </div>
+    </div>
+
+    <!-- ================= TAB 2: PUMPS & CALIBRATION ================= -->
+    <div id="tab-pumps" class="tab-content">
+      <div class="card">
+        <h3>הפעלה ידנית של משאבות מינון</h3>
+        <div style="font-size:13px; color:var(--muted); margin-bottom:10px;">דשן (FERT):</div>
+        <div class="row-wrap" style="margin-bottom:12px;">
+          <button class="btn btn-primary" onclick="manualDose('FERT', 1)">+1 cc</button>
+          <button class="btn btn-primary" onclick="manualDose('FERT', 2)">+2 cc</button>
+          <button class="btn btn-primary" onclick="manualDose('FERT', 5)">+5 cc</button>
+          <button class="btn" onclick="manualDose('FERT', 10)">+10 cc (לכיול)</button>
+        </div>
+
+        <div style="font-size:13px; color:var(--muted); margin-bottom:10px;">חומצה (ACID):</div>
+        <div class="row-wrap" style="margin-bottom:12px;">
+          <button class="btn btn-blue" onclick="manualDose('ACID', 0.5)">+0.5 cc</button>
+          <button class="btn btn-blue" onclick="manualDose('ACID', 1)">+1 cc</button>
+          <button class="btn btn-blue" onclick="manualDose('ACID', 2)">+2 cc</button>
+          <button class="btn" onclick="manualDose('ACID', 10)">+10 cc (לכיול)</button>
+        </div>
+
+        <div style="font-size:13px; color:var(--muted); margin-bottom:10px;">מי חמצן (H2O2):</div>
+        <div class="row-wrap">
+          <button class="btn" onclick="manualDose('H2O2', 1)">+1 cc</button>
+          <button class="btn" onclick="manualDose('H2O2', 2)">+2 cc</button>
+          <button class="btn" onclick="manualDose('H2O2', 5)">+5 cc</button>
+          <button class="btn" onclick="manualDose('H2O2', 10)">+10 cc (לכיול)</button>
+        </div>
+
+        <div class="info-row" style="margin-top:14px;">
+          <span>צריכה בשעה האחרונה (דשן / חומצה / H2O2):</span>
+          <strong id="hourlyUsage" style="direction:ltr;">0 / 0 / 0 cc</strong>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>כיול חיישני pH ו-EC</h3>
+        <p style="font-size:13px; color:var(--muted); margin-top:0;">
+          טבול את האלקטרודה בתמיסת הכיול, המתן 30 שניות להתייצבות המתח ולחץ על הכפתור המתאים:
+        </p>
+        <div class="row-wrap" style="margin-bottom:14px;">
+          <button class="btn btn-primary" onclick="if(confirm('האם האלקטרודה בתמיסת pH 6.86?')) sendCmd({ command: 'cal_ph_7' })">
+            כייל נקודת pH 6.86
+          </button>
+          <button class="btn btn-blue" onclick="if(confirm('האם האלקטרודה בתמיסת pH 4.00?')) sendCmd({ command: 'cal_ph_4' })">
+            כייל נקודת pH 4.00
+          </button>
+        </div>
+
+        <div class="row-wrap">
+          <div class="field" style="width:140px; margin:0;">
+            <label>תמיסת כיול EC (mS/cm):</label>
+            <input type="number" id="calEcTarget" step="0.01" value="1.41">
+          </div>
+          <button class="btn" style="margin-top:16px;" onclick="calibrateEc()">כייל חיישן EC</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>בדיקת תקשורת וטלגרם</h3>
+        <button class="btn" onclick="sendCmd({ command: 'test_telegram' })">📨 שלח הודעת בדיקה לטלגרם</button>
+      </div>
+    </div>
+
+    <!-- ================= TAB 3: REPORTS & CHARTS ================= -->
+    <div id="tab-reports" class="tab-content">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <h3 style="margin:0;">📊 דוח מגמות מהבקר</h3>
+          <div class="row-wrap">
+            <button class="btn btn-sm" onclick="requestReport(3)">3 שעות</button>
+            <button class="btn btn-sm" onclick="requestReport(6)">6 שעות</button>
+            <button class="btn btn-sm" onclick="requestReport(12)">12 שעות</button>
+            <button class="btn btn-sm" onclick="requestReport(24)">24 שעות</button>
+            <button class="btn btn-sm btn-primary" onclick="exportCsv()">ייצוא CSV</button>
+          </div>
+        </div>
+        <div id="reportStatus" style="font-size:13px; color:var(--muted); margin-bottom:10px;">
+          לחץ על טווח שעות (3, 6, 12 או 24) למשיכת הנתונים מ-ESP32
+        </div>
+
+        <div style="position:relative; height:240px; margin-bottom:16px;">
+          <canvas id="trendChart"></canvas>
+        </div>
+
+        <div style="position:relative; height:170px;">
+          <canvas id="tempChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>⚠️ דוח חריגים ואירועי בטיחות</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>שעה</th>
+                <th>סוג</th>
+                <th>ערך</th>
+                <th>פירוט</th>
+              </tr>
+            </thead>
+            <tbody id="exceptionsBody">
+              <tr><td colspan="4" style="text-align:center; color:var(--muted);">בחר טווח שעות להצגת חריגים</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= TAB 4: SETTINGS ================= -->
+    <div id="tab-settings" class="tab-content">
+      <div class="card">
+        <h3>יעדי גידול ובטיחות (נשמר ב-NVS)</h3>
+        <div class="form-grid">
+          <div class="field"><label>EC מינימום (mS/cm)</label><input type="number" id="inEcMin" step="0.05"></div>
+          <div class="field"><label>EC מקסימום (mS/cm)</label><input type="number" id="inEcMax" step="0.05"></div>
+          <div class="field"><label>pH מינימום</label><input type="number" id="inPhMin" step="0.05"></div>
+          <div class="field"><label>pH מקסימום</label><input type="number" id="inPhMax" step="0.05"></div>
+          <div class="field"><label>טמפ' מינימום (°C)</label><input type="number" id="inTempMin" step="0.5"></div>
+          <div class="field"><label>טמפ' מקסימום (°C)</label><input type="number" id="inTempMax" step="0.5"></div>
+        </div>
+
+        <h3>פרמטרי מינון ומגבלות שעה</h3>
+        <div class="form-grid">
+          <div class="field"><label>מי חמצן לשעה (cc/h)</label><input type="number" id="inH2o2Rate" step="1"></div>
+          <div class="field"><label>מגבלת דשן (cc/h)</label><input type="number" id="inFertMax" step="10"></div>
+          <div class="field"><label>מגבלת חומצה (cc/h)</label><input type="number" id="inAcidMax" step="5"></div>
+          <div class="field"><label>מנה לפעימה (cc)</label><input type="number" id="inDoseStep" step="0.5"></div>
+          <div class="field"><label>זמן ערבול (שניות)</label><input type="number" id="inMixWait" step="1"></div>
+        </div>
+
+        <h3>כיול ספיקת משאבות (פולסים ל-1 cc)</h3>
+        <div class="form-grid">
+          <div class="field"><label>דשן (Steps / cc)</label><input type="number" id="inSpcFert" step="10"></div>
+          <div class="field"><label>חומצה (Steps / cc)</label><input type="number" id="inSpcAcid" step="10"></div>
+          <div class="field"><label>מי חמצן (Steps / cc)</label><input type="number" id="inSpcH2o2" step="10"></div>
+        </div>
+
+        <button class="btn btn-primary" style="width:100%; padding:12px;" onclick="saveAllSettings()">
+          💾 שמור הגדרות בבקר
+        </button>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer" id="footerStatus">
+      עדכון אחרון מהבקר: --:--:-- (Wi-Fi: -- dBm)
+    </div>
+  </div>
+
+  <script>
+    // ===================== הגדרות MQTT =====================
+    const BROKER_URL   = 'wss://broker.emqx.io:8084/mqtt';
+    const TOPIC_STATUS = 'greenwater/itzhak_948271/status';
+    const TOPIC_CMD    = 'greenwater/itzhak_948271/cmd';
+    const TOPIC_REPORT = 'greenwater/itzhak_948271/report';
+
+    let settingsLoadedOnce = false;
+    let lastReportData = null;
+    let trendChartObj = null;
+    let tempChartObj = null;
+
+    const client = mqtt.connect(BROKER_URL, {
+      clientId: 'GW_Web_' + Math.random().toString(16).substring(2, 8),
+      clean: true,
+      reconnectPeriod: 3000
+    });
+
+    client.on('connect', () => {
+      const badge = document.getElementById('connBadge');
+      badge.innerText = 'מחובר לענן';
+      badge.className = 'badge connected';
+      client.subscribe(TOPIC_STATUS);
+      client.subscribe(TOPIC_REPORT);
+    });
+
+    client.on('offline', () => {
+      const badge = document.getElementById('connBadge');
+      badge.innerText = 'מנותק מענן';
+      badge.className = 'badge disconnected';
+    });
+
+    client.on('message', (topic, message) => {
+      try {
+        const data = JSON.parse(message.payload.toString());
+        if (topic === TOPIC_STATUS) {
+          updateDashboard(data);
+        } else if (topic === TOPIC_REPORT) {
+          renderReport(data);
+        }
+      } catch (e) {
+        console.error('JSON Parse error:', e);
+      }
+    });
+
+    function sendCmd(obj) {
+      if (!client.connected) {
+        alert('אין חיבור לענן MQTT כרגע');
+        return;
+      }
+      client.publish(TOPIC_CMD, JSON.stringify(obj));
+    }
+
+    function manualDose(pump, cc) {
+      sendCmd({ command: 'manual_dose', pump: pump, volume_cc: cc });
+    }
+
+    function calibrateEc() {
+      const val = parseFloat(document.getElementById('calEcTarget').value);
+      if (isNaN(val) || val <= 0) return alert('הזן ערך תמיסת כיול תקין');
+      if (confirm(`האם הפרוב טבול בתמיסת ${val} mS/cm?`)) {
+        sendCmd({ command: 'cal_ec', target_ec: val });
+      }
+    }
+
+    function switchTab(tabId, btn) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + tabId).classList.add('active');
+      btn.classList.add('active');
+
+      if (tabId === 'reports' && !lastReportData) {
+        requestReport(6);
+      }
+    }
+
+    // ===================== עדכון ממשק בזמן אמת =====================
+    function updateDashboard(d) {
+      if (!d || !d.sensors) return;
+
+      document.getElementById('valEc').innerText   = Number(d.sensors.ec).toFixed(2);
+      document.getElementById('valPh').innerText   = Number(d.sensors.ph).toFixed(2);
+      document.getElementById('valTemp').innerText = Number(d.sensors.temp_c).toFixed(1);
+
+      if (d.sensors.ec_volt !== undefined) {
+        document.getElementById('voltEc').innerText = Number(d.sensors.ec_volt).toFixed(3) + ' V';
+      }
+      if (d.sensors.ph_volt !== undefined) {
+        document.getElementById('voltPh').innerText = Number(d.sensors.ph_volt).toFixed(3) + ' V';
+      }
+
+      // הדגשת חריגות
+      if (d.alerts) {
+        document.getElementById('boxEc').classList.toggle('alert', !!d.alerts.ec_alert);
+        document.getElementById('boxPh').classList.toggle('alert', !!d.alerts.ph_alert);
+        document.getElementById('boxTemp').classList.toggle('alert', !!d.alerts.temp_alert);
+
+        const banner = document.getElementById('alertBanner');
+        if (d.alerts.ec_alert || d.alerts.ph_alert || d.alerts.temp_alert) {
+          banner.style.display = 'block';
+          banner.innerText = '⚠️ ' + d.alerts.last_alert;
+        } else {
+          banner.style.display = 'none';
+        }
+      }
+
+      document.getElementById('autoToggle').checked = !!d.auto_dosing;
+
+      if (d.pumps) {
+        document.getElementById('lastActionBox').innerText = d.pumps.last_action || '';
+        document.getElementById('hourlyUsage').innerText =
+          `${d.pumps.fert_cc_hour} / ${d.pumps.acid_cc_hour} / ${d.pumps.h2o2_cc_hour} cc`;
+      }
+
+      if (d.settings) {
+        document.getElementById('targetEcRange').innerText =
+          `${Number(d.settings.ec_min).toFixed(2)} - ${Number(d.settings.ec_max).toFixed(2)} mS/cm`;
+        document.getElementById('targetPhRange').innerText =
+          `${Number(d.settings.ph_min).toFixed(2)} - ${Number(d.settings.ph_max).toFixed(2)}`;
+        document.getElementById('targetTempRange').innerText =
+          `${Number(d.settings.temp_min).toFixed(1)} - ${Number(d.settings.temp_max).toFixed(1)} °C`;
+
+        if (!settingsLoadedOnce) {
+          document.getElementById('inEcMin').value    = d.settings.ec_min;
+          document.getElementById('inEcMax').value    = d.settings.ec_max;
+          document.getElementById('inPhMin').value    = d.settings.ph_min;
+          document.getElementById('inPhMax').value    = d.settings.ph_max;
+          document.getElementById('inTempMin').value  = d.settings.temp_min;
+          document.getElementById('inTempMax').value  = d.settings.temp_max;
+          document.getElementById('inH2o2Rate').value = d.settings.h2o2_rate_cc_h;
+          document.getElementById('inFertMax').value  = d.settings.fert_max_cc_h;
+          document.getElementById('inAcidMax').value  = d.settings.acid_max_cc_h;
+          document.getElementById('inDoseStep').value = d.settings.dose_step_cc;
+          document.getElementById('inMixWait').value  = d.settings.mix_wait_sec;
+          document.getElementById('inSpcFert').value  = d.settings.steps_per_cc_fert;
+          document.getElementById('inSpcAcid').value  = d.settings.steps_per_cc_acid;
+          document.getElementById('inSpcH2o2').value  = d.settings.steps_per_cc_h2o2;
+          settingsLoadedOnce = true;
+        }
+      }
+
+      const nowStr = new Date().toLocaleTimeString('he-IL');
+      const rssi = (d.wifi_rssi !== undefined) ? d.wifi_rssi : '--';
+      document.getElementById('footerStatus').innerText =
+        `עדכון אחרון מהבקר: ${nowStr} (Wi-Fi: ${rssi} dBm)`;
+    }
+
+    function saveAllSettings() {
+      const payload = {
+        command: 'update_settings',
+        ec_min: parseFloat(document.getElementById('inEcMin').value),
+        ec_max: parseFloat(document.getElementById('inEcMax').value),
+        ph_min: parseFloat(document.getElementById('inPhMin').value),
+        ph_max: parseFloat(document.getElementById('inPhMax').value),
+        temp_min: parseFloat(document.getElementById('inTempMin').value),
+        temp_max: parseFloat(document.getElementById('inTempMax').value),
+        h2o2_rate_cc_h: parseFloat(document.getElementById('inH2o2Rate').value),
+        fert_max_cc_h: parseFloat(document.getElementById('inFertMax').value),
+        acid_max_cc_h: parseFloat(document.getElementById('inAcidMax').value),
+        dose_step_cc: parseFloat(document.getElementById('inDoseStep').value),
+        mix_wait_sec: parseInt(document.getElementById('inMixWait').value, 10),
+        steps_per_cc_fert: parseFloat(document.getElementById('inSpcFert').value),
+        steps_per_cc_acid: parseFloat(document.getElementById('inSpcAcid').value),
+        steps_per_cc_h2o2: parseFloat(document.getElementById('inSpcH2o2').value)
+      };
+      sendCmd(payload);
+      settingsLoadedOnce = false;
+      alert('ההגדרות נשלחו ונשמרו בבקר!');
+    }
+
+    // ===================== דוחות וגרפים =====================
+    function requestReport(hours) {
+      document.getElementById('reportStatus').innerText = `מבקש דוח ${hours} שעות מהבקר...`;
+      sendCmd({ command: 'get_report', hours: hours });
+    }
+
+    function formatEpoch(ep) {
+      if (ep < 1700000000) return `${Math.floor(ep / 60)}m`;
+      return new Date(ep * 1000).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderReport(data) {
+      lastReportData = data;
+      const labels = (data.t || []).map(formatEpoch);
+      const excs = data.exceptions || [];
+
+      document.getElementById('reportStatus').innerText =
+        `דוח ${data.hours} שעות | ${labels.length} נקודות דגימה | ${excs.length} אירועי חריגה`;
+
+      if (trendChartObj) trendChartObj.destroy();
+      trendChartObj = new Chart(document.getElementById('trendChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            {
+              label: 'EC (mS/cm)',
+              data: data.ec || [],
+              borderColor: '#10b981',
+              backgroundColor: 'rgba(16, 185, 129, 0.15)',
+              yAxisID: 'yEc',
+              tension: 0.25,
+              pointRadius: 2
+            },
+            {
+              label: 'pH',
+              data: data.ph || [],
+              borderColor: '#3b82f6',
+              backgroundColor: 'rgba(59, 130, 246, 0.15)',
+              yAxisID: 'yPh',
+              tension: 0.25,
+              pointRadius: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { labels: { color: '#e2e8f0' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+            yEc: { type: 'linear', position: 'left', ticks: { color: '#34d399' }, grid: { color: '#334155' } },
+            yPh: { type: 'linear', position: 'right', ticks: { color: '#60a5fa' }, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      if (tempChartObj) tempChartObj.destroy();
+      tempChartObj = new Chart(document.getElementById('tempChart'), {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'טמפרטורת מים (°C)',
+            data: data.tmp || [],
+            borderColor: '#f97316',
+            backgroundColor: 'rgba(249, 115, 22, 0.15)',
+            fill: true,
+            tension: 0.25,
+            pointRadius: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#e2e8f0' } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+            y: { ticks: { color: '#fb923c' }, grid: { color: '#334155' } }
+          }
+        }
+      });
+
+      const tbody = document.getElementById('exceptionsBody');
+      if (excs.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#34d399;">לא נרשמו חריגים בטווח שעות זה</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = excs.map(e => `
+        <tr style="background:rgba(239, 68, 68, 0.08);">
+          <td>${formatEpoch(e.t)}</td>
+          <td style="font-weight:bold; color:#f87171;">${e.type}</td>
+          <td style="direction:ltr;">${Number(e.val).toFixed(2)}</td>
+          <td>${e.msg}</td>
+        </tr>
+      `).join('');
+    }
+
+    function exportCsv() {
+      if (!lastReportData || !lastReportData.t) {
+        alert('טען תחילה דוח (3/6/12/24 שעות)');
+        return;
+      }
+      let csv = '\uFEFFשעה,EC,pH,טמפרטורה\n';
+      lastReportData.t.forEach((ep, i) => {
+        csv += `${formatEpoch(ep)},${lastReportData.ec[i]},${lastReportData.ph[i]},${lastReportData.tmp[i]}\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `GreenWater_Report_${lastReportData.hours}h.csv`;
+      a.click();
+    }
+  </script>
+</body>
+</html>
