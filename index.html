@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GreenWater — בקר הידרופוני חכם</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -15,11 +14,9 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --primary: #10b981;
-      --primary-hover: #059669;
       --danger: #ef4444;
       --danger-bg: rgba(239, 68, 68, 0.15);
       --blue: #3b82f6;
-      --orange: #f97316;
     }
 
     * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; }
@@ -33,7 +30,6 @@
     }
     .container { width: 100%; max-width: 680px; }
 
-    /* Header */
     .header {
       display: flex;
       justify-content: space-between;
@@ -52,7 +48,6 @@
     .badge.connected { border-color: var(--primary); color: #34d399; background: rgba(16, 185, 129, 0.12); }
     .badge.disconnected { border-color: var(--danger); color: #f87171; background: var(--danger-bg); }
 
-    /* Emergency Button */
     .btn-emergency {
       width: 100%;
       padding: 15px;
@@ -68,14 +63,12 @@
       align-items: center;
       gap: 10px;
       margin-bottom: 16px;
-      transition: transform 0.1s, background 0.2s;
     }
     .btn-emergency:active { transform: scale(0.98); background: #7f1d1d; }
 
-    /* Tabs */
     .tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 8px;
       margin-bottom: 16px;
     }
@@ -88,7 +81,6 @@
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.2s;
     }
     .tab-btn.active {
       background: var(--primary);
@@ -99,7 +91,6 @@
     .tab-content { display: none; }
     .tab-content.active { display: block; }
 
-    /* Cards & Metrics */
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -121,7 +112,6 @@
       border-radius: 16px;
       padding: 14px 8px;
       text-align: center;
-      transition: border-color 0.3s;
     }
     .metric-box.alert { border-color: var(--danger); background: rgba(239, 68, 68, 0.1); }
     .metric-title { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -129,12 +119,7 @@
     .metric-unit { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .metric-volt { font-size: 11px; color: #64748b; margin-top: 4px; direction: ltr; }
 
-    /* Toggle Switch */
-    .switch-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
+    .switch-row { display: flex; justify-content: space-between; align-items: center; }
     .switch { position: relative; display: inline-block; width: 52px; height: 28px; }
     .switch input { opacity: 0; width: 0; height: 0; }
     .slider {
@@ -148,7 +133,6 @@
     input:checked + .slider { background-color: var(--primary); }
     input:checked + .slider:before { transform: translateX(24px); }
 
-    /* Buttons & Inputs */
     .btn {
       padding: 10px 14px;
       border-radius: 10px;
@@ -158,13 +142,10 @@
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
-      transition: opacity 0.2s;
     }
     .btn:active { opacity: 0.8; }
     .btn-primary { background: var(--primary); color: #064e3b; border-color: var(--primary); }
     .btn-blue { background: var(--blue); color: #fff; border-color: var(--blue); }
-    .btn-warn { background: #991b1b; color: #fecaca; border-color: #dc2626; }
-    .btn-sm { padding: 7px 11px; font-size: 13px; }
 
     .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .form-grid {
@@ -216,10 +197,6 @@
       margin-bottom: 12px;
     }
 
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px; text-align: right; border-bottom: 1px solid var(--border); }
-    th { background: var(--card-inner); color: var(--muted); }
-
     .footer {
       text-align: center;
       font-size: 12px;
@@ -231,22 +208,18 @@
 </head>
 <body>
   <div class="container">
-    <!-- Header -->
     <div class="header">
       <div class="logo">🌱 GreenWater</div>
       <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
     </div>
 
-    <!-- Emergency Stop -->
     <button class="btn-emergency" onclick="sendCmd({ command: 'emergency_stop' })">
       🛑 עצירת חירום מיידית
     </button>
 
-    <!-- Navigation Tabs -->
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('dashboard', this)">לוח בקרה</button>
       <button class="tab-btn" onclick="switchTab('pumps', this)">משאבות וכיול</button>
-      <button class="tab-btn" onclick="switchTab('reports', this)">דוחות וגרפים</button>
       <button class="tab-btn" onclick="switchTab('settings', this)">הגדרות</button>
     </div>
 
@@ -369,53 +342,7 @@
       </div>
     </div>
 
-    <!-- ================= TAB 3: REPORTS & CHARTS ================= -->
-    <div id="tab-reports" class="tab-content">
-      <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <h3 style="margin:0;">📊 דוח מגמות מהבקר</h3>
-          <div class="row-wrap">
-            <button class="btn btn-sm" onclick="requestReport(3)">3 שעות</button>
-            <button class="btn btn-sm" onclick="requestReport(6)">6 שעות</button>
-            <button class="btn btn-sm" onclick="requestReport(12)">12 שעות</button>
-            <button class="btn btn-sm" onclick="requestReport(24)">24 שעות</button>
-            <button class="btn btn-sm btn-primary" onclick="exportCsv()">ייצוא CSV</button>
-          </div>
-        </div>
-        <div id="reportStatus" style="font-size:13px; color:var(--muted); margin-bottom:10px;">
-          לחץ על טווח שעות (3, 6, 12 או 24) למשיכת הנתונים מ-ESP32
-        </div>
-
-        <div style="position:relative; height:240px; margin-bottom:16px;">
-          <canvas id="trendChart"></canvas>
-        </div>
-
-        <div style="position:relative; height:170px;">
-          <canvas id="tempChart"></canvas>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>⚠️ דוח חריגים ואירועי בטיחות</h3>
-        <div style="overflow-x:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>שעה</th>
-                <th>סוג</th>
-                <th>ערך</th>
-                <th>פירוט</th>
-              </tr>
-            </thead>
-            <tbody id="exceptionsBody">
-              <tr><td colspan="4" style="text-align:center; color:var(--muted);">בחר טווח שעות להצגת חריגים</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================= TAB 4: SETTINGS ================= -->
+    <!-- ================= TAB 3: SETTINGS ================= -->
     <div id="tab-settings" class="tab-content">
       <div class="card">
         <h3>יעדי גידול ובטיחות (נשמר ב-NVS)</h3>
@@ -450,23 +377,16 @@
       </div>
     </div>
 
-    <!-- Footer -->
     <div class="footer" id="footerStatus">
       עדכון אחרון מהבקר: --:--:-- (Wi-Fi: -- dBm)
     </div>
   </div>
 
   <script>
-    // ===================== הגדרות MQTT =====================
-    const BROKER_URL   = 'wss://broker.emqx.io:8084/mqtt';
+    const BROKER_URL   = 'wss://broker.hivemq.com:8884/mqtt';
     const TOPIC_STATUS = 'greenwater/itzhak_948271/status';
     const TOPIC_CMD    = 'greenwater/itzhak_948271/cmd';
-    const TOPIC_REPORT = 'greenwater/itzhak_948271/report';
-
-    let settingsLoadedOnce = false;
-    let lastReportData = null;
-    let trendChartObj = null;
-    let tempChartObj = null;
+    const TOPIC_CFG    = 'greenwater/itzhak_948271/cfg';
 
     const client = mqtt.connect(BROKER_URL, {
       clientId: 'GW_Web_' + Math.random().toString(16).substring(2, 8),
@@ -479,7 +399,8 @@
       badge.innerText = 'מחובר לענן';
       badge.className = 'badge connected';
       client.subscribe(TOPIC_STATUS);
-      client.subscribe(TOPIC_REPORT);
+      client.subscribe(TOPIC_CFG);
+      sendCmd({ command: 'get_settings' });
     });
 
     client.on('offline', () => {
@@ -491,11 +412,8 @@
     client.on('message', (topic, message) => {
       try {
         const data = JSON.parse(message.payload.toString());
-        if (topic === TOPIC_STATUS) {
-          updateDashboard(data);
-        } else if (topic === TOPIC_REPORT) {
-          renderReport(data);
-        }
+        if (topic === TOPIC_STATUS) updateDashboard(data);
+        else if (topic === TOPIC_CFG) populateSettingsForm(data);
       } catch (e) {
         console.error('JSON Parse error:', e);
       }
@@ -526,81 +444,61 @@
       document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
       document.getElementById('tab-' + tabId).classList.add('active');
       btn.classList.add('active');
-
-      if (tabId === 'reports' && !lastReportData) {
-        requestReport(6);
-      }
+      if (tabId === 'settings') sendCmd({ command: 'get_settings' });
     }
 
-    // ===================== עדכון ממשק בזמן אמת =====================
     function updateDashboard(d) {
-      if (!d || !d.sensors) return;
+      if (!d || d.ec === undefined) return;
 
-      document.getElementById('valEc').innerText   = Number(d.sensors.ec).toFixed(2);
-      document.getElementById('valPh').innerText   = Number(d.sensors.ph).toFixed(2);
-      document.getElementById('valTemp').innerText = Number(d.sensors.temp_c).toFixed(1);
+      document.getElementById('valEc').innerText   = Number(d.ec).toFixed(2);
+      document.getElementById('valPh').innerText   = Number(d.ph).toFixed(2);
+      document.getElementById('valTemp').innerText = Number(d.tmp).toFixed(1);
+      document.getElementById('voltEc').innerText  = Number(d.ecV).toFixed(3) + ' V';
+      document.getElementById('voltPh').innerText  = Number(d.phV).toFixed(3) + ' V';
 
-      if (d.sensors.ec_volt !== undefined) {
-        document.getElementById('voltEc').innerText = Number(d.sensors.ec_volt).toFixed(3) + ' V';
-      }
-      if (d.sensors.ph_volt !== undefined) {
-        document.getElementById('voltPh').innerText = Number(d.sensors.ph_volt).toFixed(3) + ' V';
-      }
+      document.getElementById('boxEc').classList.toggle('alert', !!d.ae);
+      document.getElementById('boxPh').classList.toggle('alert', !!d.ap);
+      document.getElementById('boxTemp').classList.toggle('alert', !!d.at);
 
-      // הדגשת חריגות
-      if (d.alerts) {
-        document.getElementById('boxEc').classList.toggle('alert', !!d.alerts.ec_alert);
-        document.getElementById('boxPh').classList.toggle('alert', !!d.alerts.ph_alert);
-        document.getElementById('boxTemp').classList.toggle('alert', !!d.alerts.temp_alert);
-
-        const banner = document.getElementById('alertBanner');
-        if (d.alerts.ec_alert || d.alerts.ph_alert || d.alerts.temp_alert) {
-          banner.style.display = 'block';
-          banner.innerText = '⚠️ ' + d.alerts.last_alert;
-        } else {
-          banner.style.display = 'none';
-        }
+      const banner = document.getElementById('alertBanner');
+      if (d.ae || d.ap || d.at) {
+        banner.style.display = 'block';
+        banner.innerText = '⚠️ ' + d.msg;
+      } else {
+        banner.style.display = 'none';
       }
 
-      document.getElementById('autoToggle').checked = !!d.auto_dosing;
+      document.getElementById('autoToggle').checked = !!d.auto;
+      document.getElementById('lastActionBox').innerText = d.act || '';
+      document.getElementById('hourlyUsage').innerText = `${d.fh} / ${d.ah} / ${d.hh} cc`;
 
-      if (d.pumps) {
-        document.getElementById('lastActionBox').innerText = d.pumps.last_action || '';
-        document.getElementById('hourlyUsage').innerText =
-          `${d.pumps.fert_cc_hour} / ${d.pumps.acid_cc_hour} / ${d.pumps.h2o2_cc_hour} cc`;
-      }
-
-      if (d.settings) {
-        document.getElementById('targetEcRange').innerText =
-          `${Number(d.settings.ec_min).toFixed(2)} - ${Number(d.settings.ec_max).toFixed(2)} mS/cm`;
-        document.getElementById('targetPhRange').innerText =
-          `${Number(d.settings.ph_min).toFixed(2)} - ${Number(d.settings.ph_max).toFixed(2)}`;
-        document.getElementById('targetTempRange').innerText =
-          `${Number(d.settings.temp_min).toFixed(1)} - ${Number(d.settings.temp_max).toFixed(1)} °C`;
-
-        if (!settingsLoadedOnce) {
-          document.getElementById('inEcMin').value    = d.settings.ec_min;
-          document.getElementById('inEcMax').value    = d.settings.ec_max;
-          document.getElementById('inPhMin').value    = d.settings.ph_min;
-          document.getElementById('inPhMax').value    = d.settings.ph_max;
-          document.getElementById('inTempMin').value  = d.settings.temp_min;
-          document.getElementById('inTempMax').value  = d.settings.temp_max;
-          document.getElementById('inH2o2Rate').value = d.settings.h2o2_rate_cc_h;
-          document.getElementById('inFertMax').value  = d.settings.fert_max_cc_h;
-          document.getElementById('inAcidMax').value  = d.settings.acid_max_cc_h;
-          document.getElementById('inDoseStep').value = d.settings.dose_step_cc;
-          document.getElementById('inMixWait').value  = d.settings.mix_wait_sec;
-          document.getElementById('inSpcFert').value  = d.settings.steps_per_cc_fert;
-          document.getElementById('inSpcAcid').value  = d.settings.steps_per_cc_acid;
-          document.getElementById('inSpcH2o2').value  = d.settings.steps_per_cc_h2o2;
-          settingsLoadedOnce = true;
-        }
+      if (d.ecMin !== undefined) {
+        document.getElementById('targetEcRange').innerText = `${Number(d.ecMin).toFixed(2)} - ${Number(d.ecMax).toFixed(2)} mS/cm`;
+        document.getElementById('targetPhRange').innerText = `${Number(d.phMin).toFixed(2)} - ${Number(d.phMax).toFixed(2)}`;
+        document.getElementById('targetTempRange').innerText = `${Number(d.tMin).toFixed(1)} - ${Number(d.tMax).toFixed(1)} °C`;
       }
 
       const nowStr = new Date().toLocaleTimeString('he-IL');
-      const rssi = (d.wifi_rssi !== undefined) ? d.wifi_rssi : '--';
       document.getElementById('footerStatus').innerText =
-        `עדכון אחרון מהבקר: ${nowStr} (Wi-Fi: ${rssi} dBm)`;
+        `עדכון אחרון מהבקר: ${nowStr} (Wi-Fi: ${d.rssi} dBm)`;
+    }
+
+    function populateSettingsForm(s) {
+      if (!s) return;
+      document.getElementById('inEcMin').value    = s.ec_min;
+      document.getElementById('inEcMax').value    = s.ec_max;
+      document.getElementById('inPhMin').value    = s.ph_min;
+      document.getElementById('inPhMax').value    = s.ph_max;
+      document.getElementById('inTempMin').value  = s.temp_min;
+      document.getElementById('inTempMax').value  = s.temp_max;
+      document.getElementById('inH2o2Rate').value = s.h2o2_rate_cc_h;
+      document.getElementById('inFertMax').value  = s.fert_max_cc_h;
+      document.getElementById('inAcidMax').value  = s.acid_max_cc_h;
+      document.getElementById('inDoseStep').value = s.dose_step_cc;
+      document.getElementById('inMixWait').value  = s.mix_wait_sec;
+      document.getElementById('inSpcFert').value  = s.steps_per_cc_fert;
+      document.getElementById('inSpcAcid').value  = s.steps_per_cc_acid;
+      document.getElementById('inSpcH2o2').value  = s.steps_per_cc_h2o2;
     }
 
     function saveAllSettings() {
@@ -622,124 +520,7 @@
         steps_per_cc_h2o2: parseFloat(document.getElementById('inSpcH2o2').value)
       };
       sendCmd(payload);
-      settingsLoadedOnce = false;
       alert('ההגדרות נשלחו ונשמרו בבקר!');
-    }
-
-    // ===================== דוחות וגרפים =====================
-    function requestReport(hours) {
-      document.getElementById('reportStatus').innerText = `מבקש דוח ${hours} שעות מהבקר...`;
-      sendCmd({ command: 'get_report', hours: hours });
-    }
-
-    function formatEpoch(ep) {
-      if (ep < 1700000000) return `${Math.floor(ep / 60)}m`;
-      return new Date(ep * 1000).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-    }
-
-    function renderReport(data) {
-      lastReportData = data;
-      const labels = (data.t || []).map(formatEpoch);
-      const excs = data.exceptions || [];
-
-      document.getElementById('reportStatus').innerText =
-        `דוח ${data.hours} שעות | ${labels.length} נקודות דגימה | ${excs.length} אירועי חריגה`;
-
-      if (trendChartObj) trendChartObj.destroy();
-      trendChartObj = new Chart(document.getElementById('trendChart'), {
-        type: 'line',
-        data: {
-          labels: labels,
-          datasets: [
-            {
-              label: 'EC (mS/cm)',
-              data: data.ec || [],
-              borderColor: '#10b981',
-              backgroundColor: 'rgba(16, 185, 129, 0.15)',
-              yAxisID: 'yEc',
-              tension: 0.25,
-              pointRadius: 2
-            },
-            {
-              label: 'pH',
-              data: data.ph || [],
-              borderColor: '#3b82f6',
-              backgroundColor: 'rgba(59, 130, 246, 0.15)',
-              yAxisID: 'yPh',
-              tension: 0.25,
-              pointRadius: 2
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
-          plugins: { legend: { labels: { color: '#e2e8f0' } } },
-          scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
-            yEc: { type: 'linear', position: 'left', ticks: { color: '#34d399' }, grid: { color: '#334155' } },
-            yPh: { type: 'linear', position: 'right', ticks: { color: '#60a5fa' }, grid: { drawOnChartArea: false } }
-          }
-        }
-      });
-
-      if (tempChartObj) tempChartObj.destroy();
-      tempChartObj = new Chart(document.getElementById('tempChart'), {
-        type: 'line',
-        data: {
-          labels: labels,
-          datasets: [{
-            label: 'טמפרטורת מים (°C)',
-            data: data.tmp || [],
-            borderColor: '#f97316',
-            backgroundColor: 'rgba(249, 115, 22, 0.15)',
-            fill: true,
-            tension: 0.25,
-            pointRadius: 2
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: '#e2e8f0' } } },
-          scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
-            y: { ticks: { color: '#fb923c' }, grid: { color: '#334155' } }
-          }
-        }
-      });
-
-      const tbody = document.getElementById('exceptionsBody');
-      if (excs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#34d399;">לא נרשמו חריגים בטווח שעות זה</td></tr>';
-        return;
-      }
-
-      tbody.innerHTML = excs.map(e => `
-        <tr style="background:rgba(239, 68, 68, 0.08);">
-          <td>${formatEpoch(e.t)}</td>
-          <td style="font-weight:bold; color:#f87171;">${e.type}</td>
-          <td style="direction:ltr;">${Number(e.val).toFixed(2)}</td>
-          <td>${e.msg}</td>
-        </tr>
-      `).join('');
-    }
-
-    function exportCsv() {
-      if (!lastReportData || !lastReportData.t) {
-        alert('טען תחילה דוח (3/6/12/24 שעות)');
-        return;
-      }
-      let csv = '\uFEFFשעה,EC,pH,טמפרטורה\n';
-      lastReportData.t.forEach((ep, i) => {
-        csv += `${formatEpoch(ep)},${lastReportData.ec[i]},${lastReportData.ph[i]},${lastReportData.tmp[i]}\n`;
-      });
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `GreenWater_Report_${lastReportData.hours}h.csv`;
-      a.click();
     }
   </script>
 </body>
