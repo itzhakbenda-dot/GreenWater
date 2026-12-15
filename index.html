@@ -409,11 +409,16 @@
       badge.className = 'badge disconnected';
     });
 
-    client.on('message', (topic, message) => {
+    client.on('message', function(topic, payload) {
       try {
-        const data = JSON.parse(message.payload.toString());
-        if (topic === TOPIC_STATUS) updateDashboard(data);
-        else if (topic === TOPIC_CFG) populateSettingsForm(data);
+        const raw = payload || (topic && topic.payload) || '';
+        const text = (typeof raw === 'string') ? raw : new TextDecoder().decode(raw);
+        if (!text) return;
+        const data = JSON.parse(text);
+        const tName = (typeof topic === 'string') ? topic : (topic && topic.topic);
+
+        if (tName === TOPIC_STATUS) updateDashboard(data);
+        else if (tName === TOPIC_CFG) populateSettingsForm(data);
       } catch (e) {
         console.error('JSON Parse error:', e);
       }
