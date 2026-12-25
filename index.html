@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GreenWater — בקר הידרופוני חכם</title>
+  <title>GreenWater — בקר הידרופוני חכם (V1)</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -16,6 +16,8 @@
       --primary: #10b981;
       --danger: #ef4444;
       --danger-bg: rgba(239, 68, 68, 0.15);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.12);
       --blue: #3b82f6;
     }
 
@@ -37,6 +39,15 @@
       margin-bottom: 16px;
     }
     .logo { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .version-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.18);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
     .badge {
       padding: 6px 14px;
       border-radius: 999px;
@@ -119,8 +130,33 @@
     .metric-unit { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .metric-volt { font-size: 11px; color: #64748b; margin-top: 4px; direction: ltr; }
 
-    .switch-row { display: flex; justify-content: space-between; align-items: center; }
-    .switch { position: relative; display: inline-block; width: 52px; height: 28px; }
+    .usage-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .usage-box {
+      background: var(--card-inner);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 6px;
+      text-align: center;
+    }
+    .usage-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .usage-line { font-size: 13px; font-weight: 700; direction: ltr; margin-top: 2px; }
+    .usage-sub { font-size: 11px; color: #94a3b8; direction: ltr; margin-top: 2px; }
+
+    .switch-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .switch-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .switch-row:first-child { padding-top: 0; }
+    .switch { position: relative; display: inline-block; width: 52px; height: 28px; flex-shrink: 0; }
     .switch input { opacity: 0; width: 0; height: 0; }
     .slider {
       position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
@@ -146,6 +182,7 @@
     .btn:active { opacity: 0.8; }
     .btn-primary { background: var(--primary); color: #064e3b; border-color: var(--primary); }
     .btn-blue { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .btn-sm { padding: 7px 12px; font-size: 12px; }
 
     .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .form-grid {
@@ -169,11 +206,25 @@
     .info-row {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       padding: 8px 0;
       border-bottom: 1px solid var(--border);
       font-size: 14px;
     }
     .info-row:last-child { border-bottom: none; }
+
+    .uptime-pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      color: #34d399;
+      font-family: monospace;
+      font-size: 15px;
+      font-weight: 700;
+      direction: ltr;
+    }
 
     .log-box {
       background: #0b1120;
@@ -197,6 +248,16 @@
       margin-bottom: 12px;
     }
 
+    .warn-banner {
+      background: var(--warn-bg);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #fcd34d;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+
     .footer {
       text-align: center;
       font-size: 12px;
@@ -209,7 +270,10 @@
 <body>
   <div class="container">
     <div class="header">
-      <div class="logo">🌱 GreenWater</div>
+      <div class="logo">
+        🌱 GreenWater
+        <span class="version-tag">V1</span>
+      </div>
       <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
     </div>
 
@@ -248,11 +312,38 @@
 
       <div id="alertBanner" class="alert-banner" style="display:none;"></div>
 
+      <!-- U-01, U-02, U-03: צריכה שעתית ו-24 שעות במסך הראשי -->
       <div class="card">
-        <div class="switch-row">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0;">צריכת חומרים (שעה אחרונה / 24 שעות)</h3>
+          <button class="btn btn-sm" onclick="if(confirm('לאפס את מוני הצריכה של 24 השעות?')) sendCmd({ command: 'reset_24h' })">
+            🔄 אפס 24h
+          </button>
+        </div>
+        <div class="usage-grid">
+          <div class="usage-box">
+            <div class="usage-title">דשן (FERT)</div>
+            <div class="usage-line" id="dashFertHour">0.0 cc/h</div>
+            <div class="usage-sub" id="dashFertDay">24h: 0.0 cc</div>
+          </div>
+          <div class="usage-box">
+            <div class="usage-title">חומצה (ACID)</div>
+            <div class="usage-line" id="dashAcidHour">0.0 cc/h</div>
+            <div class="usage-sub" id="dashAcidDay">24h: 0.0 cc</div>
+          </div>
+          <div class="usage-box">
+            <div class="usage-title">מי חמצן (H2O2)</div>
+            <div class="usage-line" id="dashH2o2Hour">0.0 cc/h</div>
+            <div class="usage-sub" id="dashH2o2Day">24h: 0.0 cc</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="switch-row" style="border:none; padding:0;">
           <div>
-            <div style="font-weight:700; font-size:15px;">מינון אוטומטי</div>
-            <div style="font-size:12px; color:var(--muted);">שמירה על טווחי EC, pH ומי חמצן</div>
+            <div style="font-weight:700; font-size:15px;">מינון אוטומטי ראשי</div>
+            <div style="font-size:12px; color:var(--muted);">בקרה כוללת על המערכת (שליטה נפרדת בלשונית משאבות)</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="autoToggle" onchange="sendCmd({ command: 'toggle_auto' })">
@@ -281,6 +372,52 @@
 
     <!-- ================= TAB 2: PUMPS & CALIBRATION ================= -->
     <div id="tab-pumps" class="tab-content">
+      <!-- U-04: זמן פעולת המערכת (Uptime) -->
+      <div class="card">
+        <div class="info-row" style="border:none; padding:0;">
+          <div>
+            <div style="font-weight:700; font-size:15px;">זמן פעולת המערכת (Uptime)</div>
+            <div style="font-size:12px; color:var(--muted);">זמן שחלף מעליית הבקר האחרונה (HH:MM)</div>
+          </div>
+          <span class="uptime-pill" id="uptimeVal">--:--</span>
+        </div>
+      </div>
+
+      <!-- P-05: מתגי הפעלה/כיבוי עצמאיים לכל משאבה -->
+      <div class="card">
+        <h3>מינון אוטומטי עצמאי לכל משאבה</h3>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600; font-size:14px;">משאבת דשן (FERT)</div>
+            <div style="font-size:12px; color:var(--muted);">בקרת EC אוטומטית</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoFertToggle" onchange="sendCmd({ command: 'toggle_auto_pump', pump: 'FERT' })">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600; font-size:14px;">משאבת חומצה (ACID)</div>
+            <div style="font-size:12px; color:var(--muted);">בקרת pH אוטומטית</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoAcidToggle" onchange="sendCmd({ command: 'toggle_auto_pump', pump: 'ACID' })">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="switch-row">
+          <div>
+            <div style="font-weight:600; font-size:14px;">משאבת מי חמצן (H2O2)</div>
+            <div style="font-size:12px; color:var(--muted);">מינון מתוזמן כל 10 דקות</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoH2o2Toggle" onchange="sendCmd({ command: 'toggle_auto_pump', pump: 'H2O2' })">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
       <div class="card">
         <h3>הפעלה ידנית של משאבות מינון</h3>
         <div style="font-size:13px; color:var(--muted); margin-bottom:10px;">דשן (FERT):</div>
@@ -310,6 +447,10 @@
         <div class="info-row" style="margin-top:14px;">
           <span>צריכה בשעה האחרונה (דשן / חומצה / H2O2):</span>
           <strong id="hourlyUsage" style="direction:ltr;">0 / 0 / 0 cc</strong>
+        </div>
+        <div class="info-row">
+          <span>צריכה ב-24 שעות (דשן / חומצה / H2O2):</span>
+          <strong id="dailyUsage" style="direction:ltr;">0 / 0 / 0 cc</strong>
         </div>
       </div>
 
@@ -355,13 +496,26 @@
           <div class="field"><label>טמפ' מקסימום (°C)</label><input type="number" id="inTempMax" step="0.5"></div>
         </div>
 
-        <h3>פרמטרי מינון ומגבלות שעה</h3>
+        <h3>מגבלות שעה ויום (רשת ביטחון)</h3>
         <div class="form-grid">
           <div class="field"><label>מי חמצן לשעה (cc/h)</label><input type="number" id="inH2o2Rate" step="1"></div>
           <div class="field"><label>מגבלת דשן (cc/h)</label><input type="number" id="inFertMax" step="10"></div>
           <div class="field"><label>מגבלת חומצה (cc/h)</label><input type="number" id="inAcidMax" step="5"></div>
-          <div class="field"><label>מנה לפעימה (cc)</label><input type="number" id="inDoseStep" step="0.5"></div>
-          <div class="field"><label>זמן ערבול (שניות)</label><input type="number" id="inMixWait" step="1"></div>
+          <div class="field"><label>מגבלת דשן יומית (cc/24h)</label><input type="number" id="inFertDay" step="50"></div>
+          <div class="field"><label>מגבלת חומצה יומית (cc/24h)</label><input type="number" id="inAcidDay" step="10"></div>
+          <div class="field"><label>זמן ערבול (שניות)</label><input type="number" id="inMixWait" step="1" value="60"></div>
+        </div>
+
+        <!-- P-01: הפרדת גודל מנה לכל משאבה + חישוב מנה מומלצת -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h3 style="margin:0;">גודל מנה לפעימה (cc)</h3>
+          <button class="btn btn-sm" onclick="autoFillRecommendedDoses()">🧮 חשב מנות מומלצות</button>
+        </div>
+        <div id="doseWarnBanner" class="warn-banner" style="display:none;"></div>
+        <div class="form-grid">
+          <div class="field"><label>מנת דשן (cc)</label><input type="number" id="inDoseFert" step="0.5"></div>
+          <div class="field"><label>מנת חומצה (cc)</label><input type="number" id="inDoseAcid" step="0.1"></div>
+          <div class="field"><label>מנת מי חמצן (cc)</label><input type="number" id="inDoseH2o2" step="0.5"></div>
         </div>
 
         <h3>כיול ספיקת משאבות (פולסים ל-1 cc)</h3>
@@ -474,8 +628,31 @@
       }
 
       document.getElementById('autoToggle').checked = !!d.auto;
+      if (d.autoF !== undefined) document.getElementById('autoFertToggle').checked = !!d.autoF;
+      if (d.autoA !== undefined) document.getElementById('autoAcidToggle').checked = !!d.autoA;
+      if (d.autoH !== undefined) document.getElementById('autoH2o2Toggle').checked = !!d.autoH;
+
       document.getElementById('lastActionBox').innerText = d.act || '';
-      document.getElementById('hourlyUsage').innerText = `${d.fh} / ${d.ah} / ${d.hh} cc`;
+      if (d.uptime !== undefined) {
+        document.getElementById('uptimeVal').innerText = d.uptime;
+      }
+
+      const fh = (d.fh !== undefined) ? Number(d.fh).toFixed(1) : '0.0';
+      const ah = (d.ah !== undefined) ? Number(d.ah).toFixed(1) : '0.0';
+      const hh = (d.hh !== undefined) ? Number(d.hh).toFixed(1) : '0.0';
+      const fd = (d.fd !== undefined) ? Number(d.fd).toFixed(1) : '0.0';
+      const ad = (d.ad !== undefined) ? Number(d.ad).toFixed(1) : '0.0';
+      const hd = (d.hd !== undefined) ? Number(d.hd).toFixed(1) : '0.0';
+
+      document.getElementById('dashFertHour').innerText = `${fh} cc/h`;
+      document.getElementById('dashAcidHour').innerText = `${ah} cc/h`;
+      document.getElementById('dashH2o2Hour').innerText = `${hh} cc/h`;
+      document.getElementById('dashFertDay').innerText  = `24h: ${fd} cc`;
+      document.getElementById('dashAcidDay').innerText  = `24h: ${ad} cc`;
+      document.getElementById('dashH2o2Day').innerText  = `24h: ${hd} cc`;
+
+      document.getElementById('hourlyUsage').innerText = `${fh} / ${ah} / ${hh} cc`;
+      document.getElementById('dailyUsage').innerText  = `${fd} / ${ad} / ${hd} cc`;
 
       if (d.ecMin !== undefined) {
         document.getElementById('targetEcRange').innerText = `${Number(d.ecMin).toFixed(2)} - ${Number(d.ecMax).toFixed(2)} mS/cm`;
@@ -499,11 +676,70 @@
       document.getElementById('inH2o2Rate').value = s.h2o2_rate_cc_h;
       document.getElementById('inFertMax').value  = s.fert_max_cc_h;
       document.getElementById('inAcidMax').value  = s.acid_max_cc_h;
-      document.getElementById('inDoseStep').value = s.dose_step_cc;
-      document.getElementById('inMixWait').value  = s.mix_wait_sec;
+      if (s.fert_max_cc_day !== undefined) document.getElementById('inFertDay').value = s.fert_max_cc_day;
+      if (s.acid_max_cc_day !== undefined) document.getElementById('inAcidDay').value = s.acid_max_cc_day;
+      document.getElementById('inMixWait').value  = (s.mix_wait_sec !== undefined) ? s.mix_wait_sec : 60;
+
+      if (s.dose_step_fert !== undefined) document.getElementById('inDoseFert').value = s.dose_step_fert;
+      if (s.dose_step_acid !== undefined) document.getElementById('inDoseAcid').value = s.dose_step_acid;
+      if (s.dose_step_h2o2 !== undefined) document.getElementById('inDoseH2o2').value = s.dose_step_h2o2;
+
       document.getElementById('inSpcFert').value  = s.steps_per_cc_fert;
       document.getElementById('inSpcAcid').value  = s.steps_per_cc_acid;
       document.getElementById('inSpcH2o2').value  = s.steps_per_cc_h2o2;
+    }
+
+    function calcRecommendedDose(maxCcPerHour, stepsPerCc, mixWaitSec, isH2o2 = false) {
+      if (maxCcPerHour <= 0) return 0;
+      if (isH2o2) {
+        return +(maxCcPerHour / 6).toFixed(2);
+      }
+      const pulseSec = 0.0007; // 350us HIGH + 350us LOW
+      const debounceSec = 9;   // 3 checks * 3s
+      const overheadSec = mixWaitSec + debounceSec;
+      const denom = 3600 - (maxCcPerHour * stepsPerCc * pulseSec);
+      if (denom <= 0) return null;
+      return +(((maxCcPerHour * overheadSec) / denom).toFixed(1));
+    }
+
+    function autoFillRecommendedDoses() {
+      const mixWait = parseFloat(document.getElementById('inMixWait').value) || 60;
+      const warnEl = document.getElementById('doseWarnBanner');
+      const warnings = [];
+
+      const fertMax = parseFloat(document.getElementById('inFertMax').value) || 0;
+      const fertSpc = parseFloat(document.getElementById('inSpcFert').value) || 11852;
+      const recFert = calcRecommendedDose(fertMax, fertSpc, mixWait);
+      if (recFert === null) {
+        warnings.push('דשן: הקצב השעתי המבוקש בלתי אפשרי פיזית עם המהירות הנוכחית (הורד Microstep ב-TB6600).');
+      } else {
+        document.getElementById('inDoseFert').value = recFert;
+        if (recFert > 10) warnings.push(`דשן: המנה המחושבת (${recFert} cc) גדולה מדי בגלל זמן ערבול ארוך ביחס לקצב השעתי.`);
+      }
+
+      const acidMax = parseFloat(document.getElementById('inAcidMax').value) || 0;
+      const acidSpc = parseFloat(document.getElementById('inSpcAcid').value) || 3200;
+      const recAcid = calcRecommendedDose(acidMax, acidSpc, mixWait);
+      if (recAcid === null) {
+        warnings.push('חומצה: הקצב השעתי המבוקש בלתי אפשרי פיזית.');
+      } else {
+        document.getElementById('inDoseAcid').value = recAcid;
+        if (recAcid > 3) warnings.push(`חומצה: המנה המחושבת (${recAcid} cc) גדולה יחסית למנה בודדת.`);
+      }
+
+      const h2o2Rate = parseFloat(document.getElementById('inH2o2Rate').value) || 0;
+      const h2o2Spc  = parseFloat(document.getElementById('inSpcH2o2').value) || 23600;
+      const recH2o2  = calcRecommendedDose(h2o2Rate, h2o2Spc, mixWait, true);
+      if (recH2o2 !== null) {
+        document.getElementById('inDoseH2o2').value = recH2o2;
+      }
+
+      if (warnings.length > 0) {
+        warnEl.style.display = 'block';
+        warnEl.innerText = '⚠️ ' + warnings.join(' | ');
+      } else {
+        warnEl.style.display = 'none';
+      }
     }
 
     function saveAllSettings() {
@@ -518,7 +754,11 @@
         h2o2_rate_cc_h: parseFloat(document.getElementById('inH2o2Rate').value),
         fert_max_cc_h: parseFloat(document.getElementById('inFertMax').value),
         acid_max_cc_h: parseFloat(document.getElementById('inAcidMax').value),
-        dose_step_cc: parseFloat(document.getElementById('inDoseStep').value),
+        fert_max_cc_day: parseFloat(document.getElementById('inFertDay').value),
+        acid_max_cc_day: parseFloat(document.getElementById('inAcidDay').value),
+        dose_step_fert: parseFloat(document.getElementById('inDoseFert').value),
+        dose_step_acid: parseFloat(document.getElementById('inDoseAcid').value),
+        dose_step_h2o2: parseFloat(document.getElementById('inDoseH2o2').value),
         mix_wait_sec: parseInt(document.getElementById('inMixWait').value, 10),
         steps_per_cc_fert: parseFloat(document.getElementById('inSpcFert').value),
         steps_per_cc_acid: parseFloat(document.getElementById('inSpcAcid').value),
