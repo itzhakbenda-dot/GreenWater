@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GreenWater — בקר הידרופוני חכם (V1)</title>
+  <title>GreenWater — בקר הידרופוני חכם (V2)</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -38,7 +38,7 @@
       align-items: center;
       margin-bottom: 16px;
     }
-    .logo { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .logo { font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .version-tag {
       font-size: 11px;
       font-weight: 700;
@@ -47,6 +47,12 @@
       background: rgba(59, 130, 246, 0.18);
       color: #60a5fa;
       border: 1px solid rgba(59, 130, 246, 0.4);
+      direction: ltr;
+    }
+    .version-tag.fw {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.4);
     }
     .badge {
       padding: 6px 14px;
@@ -272,7 +278,8 @@
     <div class="header">
       <div class="logo">
         🌱 GreenWater
-        <span class="version-tag">V1</span>
+        <span class="version-tag">App V2</span>
+        <span id="fwVersionBadge" class="version-tag fw">ESP: --</span>
       </div>
       <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
     </div>
@@ -291,7 +298,7 @@
     <div id="tab-dashboard" class="tab-content active">
       <div class="metrics-grid">
         <div class="metric-box" id="boxEc">
-          <div class="metric-title">מליחות (EC)</div>
+          <div class="metric-title">מוליכות (EC)</div>
           <div class="metric-val" id="valEc">--</div>
           <div class="metric-unit">mS/cm</div>
           <div class="metric-volt" id="voltEc">-- V</div>
@@ -312,7 +319,6 @@
 
       <div id="alertBanner" class="alert-banner" style="display:none;"></div>
 
-      <!-- U-01, U-02, U-03: צריכה שעתית ו-24 שעות במסך הראשי -->
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
           <h3 style="margin:0;">צריכת חומרים (שעה אחרונה / 24 שעות)</h3>
@@ -372,7 +378,6 @@
 
     <!-- ================= TAB 2: PUMPS & CALIBRATION ================= -->
     <div id="tab-pumps" class="tab-content">
-      <!-- U-04: זמן פעולת המערכת (Uptime) -->
       <div class="card">
         <div class="info-row" style="border:none; padding:0;">
           <div>
@@ -383,7 +388,6 @@
         </div>
       </div>
 
-      <!-- P-05: מתגי הפעלה/כיבוי עצמאיים לכל משאבה -->
       <div class="card">
         <h3>מינון אוטומטי עצמאי לכל משאבה</h3>
         <div class="switch-row">
@@ -457,7 +461,7 @@
       <div class="card">
         <h3>כיול חיישני pH ו-EC</h3>
         <p style="font-size:13px; color:var(--muted); margin-top:0;">
-          טבול את האלקטרודה בתמיסת הכיול, המתן 30 שניות להתייצבות המתח ולחץ על הכפתור המתאים:
+          טבול את האלקטרודה בתמיסת הכיול, המתן 1–2 דקות להתייצבות המתח ולחץ על הכפתור המתאים:
         </p>
         <div class="row-wrap" style="margin-bottom:14px;">
           <button class="btn btn-primary" onclick="if(confirm('האם האלקטרודה בתמיסת pH 6.86?')) sendCmd({ command: 'cal_ph_7' })">
@@ -506,7 +510,6 @@
           <div class="field"><label>זמן ערבול (שניות)</label><input type="number" id="inMixWait" step="1" value="60"></div>
         </div>
 
-        <!-- P-01: הפרדת גודל מנה לכל משאבה + חישוב מנה מומלצת -->
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <h3 style="margin:0;">גודל מנה לפעימה (cc)</h3>
           <button class="btn btn-sm" onclick="autoFillRecommendedDoses()">🧮 חשב מנות מומלצות</button>
@@ -537,10 +540,10 @@
   </div>
 
   <script>
-    const BROKER_URL   = 'wss://broker.hivemq.com:8884/mqtt';
+    const BROKER_URL = 'wss://broker.hivemq.com:8884/mqtt';
     const TOPIC_STATUS = 'greenwater/itzhak_948271/status';
-    const TOPIC_CMD    = 'greenwater/itzhak_948271/cmd';
-    const TOPIC_CFG    = 'greenwater/itzhak_948271/cfg';
+    const TOPIC_CMD = 'greenwater/itzhak_948271/cmd';
+    const TOPIC_CFG = 'greenwater/itzhak_948271/cfg';
 
     const client = mqtt.connect(BROKER_URL, {
       clientId: 'GW_Web_' + Math.random().toString(16).substring(2, 8),
@@ -609,11 +612,16 @@
     function updateDashboard(d) {
       if (!d || d.ec === undefined) return;
 
-      document.getElementById('valEc').innerText   = Number(d.ec).toFixed(2);
-      document.getElementById('valPh').innerText   = Number(d.ph).toFixed(2);
+      if (d.fw) {
+        const fwEl = document.getElementById('fwVersionBadge');
+        if (fwEl) fwEl.innerText = 'ESP: ' + d.fw;
+      }
+
+      document.getElementById('valEc').innerText = Number(d.ec).toFixed(2);
+      document.getElementById('valPh').innerText = Number(d.ph).toFixed(2);
       document.getElementById('valTemp').innerText = Number(d.tmp).toFixed(1);
-      document.getElementById('voltEc').innerText  = Number(d.ecV).toFixed(3) + ' V';
-      document.getElementById('voltPh').innerText  = Number(d.phV).toFixed(3) + ' V';
+      document.getElementById('voltEc').innerText = Number(d.ecV).toFixed(3) + ' V';
+      document.getElementById('voltPh').innerText = Number(d.phV).toFixed(3) + ' V';
 
       document.getElementById('boxEc').classList.toggle('alert', !!d.ae);
       document.getElementById('boxPh').classList.toggle('alert', !!d.ap);
@@ -647,12 +655,12 @@
       document.getElementById('dashFertHour').innerText = `${fh} cc/h`;
       document.getElementById('dashAcidHour').innerText = `${ah} cc/h`;
       document.getElementById('dashH2o2Hour').innerText = `${hh} cc/h`;
-      document.getElementById('dashFertDay').innerText  = `24h: ${fd} cc`;
-      document.getElementById('dashAcidDay').innerText  = `24h: ${ad} cc`;
-      document.getElementById('dashH2o2Day').innerText  = `24h: ${hd} cc`;
+      document.getElementById('dashFertDay').innerText = `24h: ${fd} cc`;
+      document.getElementById('dashAcidDay').innerText = `24h: ${ad} cc`;
+      document.getElementById('dashH2o2Day').innerText = `24h: ${hd} cc`;
 
       document.getElementById('hourlyUsage').innerText = `${fh} / ${ah} / ${hh} cc`;
-      document.getElementById('dailyUsage').innerText  = `${fd} / ${ad} / ${hd} cc`;
+      document.getElementById('dailyUsage').innerText = `${fd} / ${ad} / ${hd} cc`;
 
       if (d.ecMin !== undefined) {
         document.getElementById('targetEcRange').innerText = `${Number(d.ecMin).toFixed(2)} - ${Number(d.ecMax).toFixed(2)} mS/cm`;
@@ -667,26 +675,26 @@
 
     function populateSettingsForm(s) {
       if (!s) return;
-      document.getElementById('inEcMin').value    = s.ec_min;
-      document.getElementById('inEcMax').value    = s.ec_max;
-      document.getElementById('inPhMin').value    = s.ph_min;
-      document.getElementById('inPhMax').value    = s.ph_max;
-      document.getElementById('inTempMin').value  = s.temp_min;
-      document.getElementById('inTempMax').value  = s.temp_max;
+      document.getElementById('inEcMin').value = s.ec_min;
+      document.getElementById('inEcMax').value = s.ec_max;
+      document.getElementById('inPhMin').value = s.ph_min;
+      document.getElementById('inPhMax').value = s.ph_max;
+      document.getElementById('inTempMin').value = s.temp_min;
+      document.getElementById('inTempMax').value = s.temp_max;
       document.getElementById('inH2o2Rate').value = s.h2o2_rate_cc_h;
-      document.getElementById('inFertMax').value  = s.fert_max_cc_h;
-      document.getElementById('inAcidMax').value  = s.acid_max_cc_h;
+      document.getElementById('inFertMax').value = s.fert_max_cc_h;
+      document.getElementById('inAcidMax').value = s.acid_max_cc_h;
       if (s.fert_max_cc_day !== undefined) document.getElementById('inFertDay').value = s.fert_max_cc_day;
       if (s.acid_max_cc_day !== undefined) document.getElementById('inAcidDay').value = s.acid_max_cc_day;
-      document.getElementById('inMixWait').value  = (s.mix_wait_sec !== undefined) ? s.mix_wait_sec : 60;
+      document.getElementById('inMixWait').value = (s.mix_wait_sec !== undefined) ? s.mix_wait_sec : 60;
 
       if (s.dose_step_fert !== undefined) document.getElementById('inDoseFert').value = s.dose_step_fert;
       if (s.dose_step_acid !== undefined) document.getElementById('inDoseAcid').value = s.dose_step_acid;
       if (s.dose_step_h2o2 !== undefined) document.getElementById('inDoseH2o2').value = s.dose_step_h2o2;
 
-      document.getElementById('inSpcFert').value  = s.steps_per_cc_fert;
-      document.getElementById('inSpcAcid').value  = s.steps_per_cc_acid;
-      document.getElementById('inSpcH2o2').value  = s.steps_per_cc_h2o2;
+      document.getElementById('inSpcFert').value = s.steps_per_cc_fert;
+      document.getElementById('inSpcAcid').value = s.steps_per_cc_acid;
+      document.getElementById('inSpcH2o2').value = s.steps_per_cc_h2o2;
     }
 
     function calcRecommendedDose(maxCcPerHour, stepsPerCc, mixWaitSec, isH2o2 = false) {
@@ -694,8 +702,8 @@
       if (isH2o2) {
         return +(maxCcPerHour / 6).toFixed(2);
       }
-      const pulseSec = 0.0007; // 350us HIGH + 350us LOW
-      const debounceSec = 9;   // 3 checks * 3s
+      const pulseSec = 0.0007;
+      const debounceSec = 9;
       const overheadSec = mixWaitSec + debounceSec;
       const denom = 3600 - (maxCcPerHour * stepsPerCc * pulseSec);
       if (denom <= 0) return null;
@@ -708,7 +716,7 @@
       const warnings = [];
 
       const fertMax = parseFloat(document.getElementById('inFertMax').value) || 0;
-      const fertSpc = parseFloat(document.getElementById('inSpcFert').value) || 11852;
+      const fertSpc = parseFloat(document.getElementById('inSpcFert').value) || 3125;
       const recFert = calcRecommendedDose(fertMax, fertSpc, mixWait);
       if (recFert === null) {
         warnings.push('דשן: הקצב השעתי המבוקש בלתי אפשרי פיזית עם המהירות הנוכחית (הורד Microstep ב-TB6600).');
@@ -718,7 +726,7 @@
       }
 
       const acidMax = parseFloat(document.getElementById('inAcidMax').value) || 0;
-      const acidSpc = parseFloat(document.getElementById('inSpcAcid').value) || 3200;
+      const acidSpc = parseFloat(document.getElementById('inSpcAcid').value) || 7200;
       const recAcid = calcRecommendedDose(acidMax, acidSpc, mixWait);
       if (recAcid === null) {
         warnings.push('חומצה: הקצב השעתי המבוקש בלתי אפשרי פיזית.');
@@ -728,8 +736,8 @@
       }
 
       const h2o2Rate = parseFloat(document.getElementById('inH2o2Rate').value) || 0;
-      const h2o2Spc  = parseFloat(document.getElementById('inSpcH2o2').value) || 23600;
-      const recH2o2  = calcRecommendedDose(h2o2Rate, h2o2Spc, mixWait, true);
+      const h2o2Spc = parseFloat(document.getElementById('inSpcH2o2').value) || 12500;
+      const recH2o2 = calcRecommendedDose(h2o2Rate, h2o2Spc, mixWait, true);
       if (recH2o2 !== null) {
         document.getElementById('inDoseH2o2').value = recH2o2;
       }
