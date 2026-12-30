@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GreenWater — בקר הידרופוני חכם (V2.1)</title>
+
+  <title>GreenWater — סימולציה ביתית (V2.1-SIM)</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -308,7 +309,8 @@
     <div class="header">
       <div class="logo">
         🌱 GreenWater
-        <span class="version-tag">App V2.1</span>
+
+        <span class="version-tag">App V2.1-SIM</span>
         <span id="fwVersionBadge" class="version-tag fw">ESP: --</span>
       </div>
       <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
@@ -570,9 +572,12 @@
 
   <script>
     const BROKER_URL = 'wss://broker.hivemq.com:8884/mqtt';
-    const TOPIC_STATUS = 'greenwater/itzhak_948271/status';
-    const TOPIC_CMD = 'greenwater/itzhak_948271/cmd';
-    const TOPIC_CFG = 'greenwater/itzhak_948271/cfg';
+
+    const TOPIC_STATUS = 'greenwater/itzhak_948271_sim/status';
+
+    const TOPIC_CMD = 'greenwater/itzhak_948271_sim/cmd';
+
+    const TOPIC_CFG = 'greenwater/itzhak_948271_sim/cfg';
 
     const client = mqtt.connect(BROKER_URL, {
       clientId: 'GW_Web_' + Math.random().toString(16).substring(2, 8),
