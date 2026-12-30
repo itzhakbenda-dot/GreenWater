@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GreenWater — בקר הידרופוני חכם (V2)</title>
+  <title>GreenWater — בקר הידרופוני חכם (V2.1)</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -18,6 +18,7 @@
       --danger-bg: rgba(239, 68, 68, 0.15);
       --warn: #f59e0b;
       --warn-bg: rgba(245, 158, 11, 0.12);
+      --ok-bg: rgba(16, 185, 129, 0.15);
       --blue: #3b82f6;
     }
 
@@ -264,6 +265,35 @@
       margin-bottom: 12px;
     }
 
+    .cal-status-box {
+      display: none;
+      margin-top: 10px;
+      margin-bottom: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .cal-status-box.waiting {
+      display: block;
+      background: var(--warn-bg);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+    .cal-status-box.ok {
+      display: block;
+      background: var(--ok-bg);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+    }
+    .cal-status-box.error {
+      display: block;
+      background: var(--danger-bg);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
     .footer {
       text-align: center;
       font-size: 12px;
@@ -278,7 +308,7 @@
     <div class="header">
       <div class="logo">
         🌱 GreenWater
-        <span class="version-tag">App V2</span>
+        <span class="version-tag">App V2.1</span>
         <span id="fwVersionBadge" class="version-tag fw">ESP: --</span>
       </div>
       <div id="connBadge" class="badge disconnected">מתחבר לענן...</div>
@@ -294,7 +324,6 @@
       <button class="tab-btn" onclick="switchTab('settings', this)">הגדרות</button>
     </div>
 
-    <!-- ================= TAB 1: DASHBOARD ================= -->
     <div id="tab-dashboard" class="tab-content active">
       <div class="metrics-grid">
         <div class="metric-box" id="boxEc">
@@ -376,7 +405,6 @@
       </div>
     </div>
 
-    <!-- ================= TAB 2: PUMPS & CALIBRATION ================= -->
     <div id="tab-pumps" class="tab-content">
       <div class="card">
         <div class="info-row" style="border:none; padding:0;">
@@ -459,18 +487,20 @@
       </div>
 
       <div class="card">
-        <h3>כיול חיישני pH ו-EC</h3>
+        <h3>אשף כיול חיישני pH ו-EC (V2.1)</h3>
         <p style="font-size:13px; color:var(--muted); margin-top:0;">
-          טבול את האלקטרודה בתמיסת הכיול, המתן 1–2 דקות להתייצבות המתח ולחץ על הכפתור המתאים:
+          טבול את האלקטרודה בתמיסת הכיול ולחץ על הכפתור. הבקר יאסוף <strong>25 קריאות</strong> עם אלגוריתם ריסון ויתריע כאן כשאפשר להוציא מהתמיסה:
         </p>
-        <div class="row-wrap" style="margin-bottom:14px;">
-          <button class="btn btn-primary" onclick="if(confirm('האם האלקטרודה בתמיסת pH 6.86?')) sendCmd({ command: 'cal_ph_7' })">
+        <div class="row-wrap" style="margin-bottom:10px;">
+          <button class="btn btn-primary" onclick="if(confirm('האם האלקטרודה טבולה בתמיסת pH 6.86?')) sendCmd({ command: 'cal_ph_7' })">
             כייל נקודת pH 6.86
           </button>
-          <button class="btn btn-blue" onclick="if(confirm('האם האלקטרודה בתמיסת pH 4.00?')) sendCmd({ command: 'cal_ph_4' })">
+          <button class="btn btn-blue" onclick="if(confirm('האם האלקטרודה טבולה בתמיסת pH 4.00?')) sendCmd({ command: 'cal_ph_4' })">
             כייל נקודת pH 4.00
           </button>
         </div>
+
+        <div id="calStatusBox" class="cal-status-box"></div>
 
         <div class="row-wrap">
           <div class="field" style="width:140px; margin:0;">
@@ -487,7 +517,6 @@
       </div>
     </div>
 
-    <!-- ================= TAB 3: SETTINGS ================= -->
     <div id="tab-settings" class="tab-content">
       <div class="card">
         <h3>יעדי גידול ובטיחות (נשמר ב-NVS)</h3>
@@ -568,18 +597,31 @@
 
     client.on('message', function(topic, payload) {
       try {
+
         const raw = payload || (topic && topic.payload) || '';
+
         const text = (typeof raw === 'string') ? raw : new TextDecoder().decode(raw);
         if (!text) return;
         const data = JSON.parse(text);
         const tName = (typeof topic === 'string') ? topic : (topic && topic.topic);
 
-        if (tName === TOPIC_STATUS) updateDashboard(data);
-        else if (tName === TOPIC_CFG) populateSettingsForm(data);
+        if (tName === TOPIC_STATUS) {
+          if (data.cal_status) updateCalibrationBanner(data.cal_status, data.cal_msg);
+          updateDashboard(data);
+        } else if (tName === TOPIC_CFG) {
+          populateSettingsForm(data);
+        }
       } catch (e) {
         console.error('JSON Parse error:', e);
       }
     });
+
+    function updateCalibrationBanner(status, msg) {
+      const box = document.getElementById('calStatusBox');
+      if (!box) return;
+      box.className = 'cal-status-box ' + status;
+      box.innerText = msg || '';
+    }
 
     function sendCmd(obj) {
       if (!client.connected) {
@@ -719,7 +761,7 @@
       const fertSpc = parseFloat(document.getElementById('inSpcFert').value) || 3125;
       const recFert = calcRecommendedDose(fertMax, fertSpc, mixWait);
       if (recFert === null) {
-        warnings.push('דשן: הקצב השעתי המבוקש בלתי אפשרי פיזית עם המהירות הנוכחית (הורד Microstep ב-TB6600).');
+        warnings.push('דשן: הקצב השעתי המבוקש בלתי אפשרי פיזית עם המהירות הנוכחית.');
       } else {
         document.getElementById('inDoseFert').value = recFert;
         if (recFert > 10) warnings.push(`דשן: המנה המחושבת (${recFert} cc) גדולה מדי בגלל זמן ערבול ארוך ביחס לקצב השעתי.`);
